@@ -1,0 +1,7 @@
+namespace Osysharp.ClassBookings;
+
+// The register: checking people in, walking them in, marking them absent — and each session's own clock, which reminds
+// the people booked before it starts and closes its register after it ends.
+
+/// Where a session's clock stands. ⚠ Appended, never inserted.
+public enum ClockStage { Upcoming, Running, Closed }

@@ -1,0 +1,23 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+/// Who the pages offer and find. Derive and override:
+///
+///     public class Family : SessionPeople {
+///       public override List<Principal> BookableBy(Principal me) { return MeAndMyDependants(); }
+///       public override Principal? NewWalkIn(string name) { … MakeManagedAccount(name, false) … }
+///     }
+public class SessionPeople {
+  /// The people `me` may book for, themself first — the timetable's "Book for" choice.
+  public virtual List<Principal> BookableBy(Principal me) { return [me]; }
+  /// The people the desk finds for a walk-in by `text` (part of a name or an address).
+  public virtual List<Principal> Find(string text) {
+    var q = text.Trim();
+    if (q == "") { return []; }
+    return Principal.Where(p => p.IsActive && (p.DisplayName.Contains(q) || p.Email.Contains(q))).OrderBy(p => p.DisplayName).Take(20).ToList();
+  }
+  /// A person for a walk-in who has no account, by the name they gave; null when the app adds none (the register then
+  /// offers only people it finds).
+  public virtual Principal? NewWalkIn(string name) { return null; }
+}

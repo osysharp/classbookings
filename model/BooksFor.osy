@@ -1,0 +1,8 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+/// THE SEAM — may the caller book, cancel and answer offers for `person`? Asked of somebody other than the caller (a
+/// parent for a child, a carer for a client). Everybody acts for themself until the app says more:
+/// `policy BooksFor(Principal person) => person == user || Guardianship.ActsForDependant(person);`.
+virtual policy BooksFor(Principal person) => person == user;

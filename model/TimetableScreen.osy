@@ -2,7 +2,7 @@
 // and the one thing the person can do about it now: book, join the waiting list, take an offered place, or cancel. A
 // person who books for others chooses whom it is for.
 //
-// ⚑ EVERY LOOK TOKEN COMES FROM THE THEME: no colour, size or font is written here, so a look (`kits/look-*`) re-skins it.
+// ⚑ EVERY LOOK TOKEN COMES FROM THE THEME: no colour, size or font is written here, so a look kit re-skins it.
 
 namespace Osysharp.ClassBookings;
 
@@ -24,12 +24,12 @@ public component TimetableScreen(int days = 14) {
   bool cancellingLate = false;
 
   on mount {
-    people = PeopleIBookFor();
+    people = Booking.PeopleIBookFor();
     forWhom = people.Count > 0 ? people[0] : CurrentPrincipal();
     Load();
   }
 
-  action Load() { lines = Timetable(DateTime.UtcNow, days, forWhom!); }
+  action Load() { lines = BookableSession.Timetable(DateTime.UtcNow, days, forWhom!); }
   action ChooseFor(Principal p) { forWhom = p; Load(); }
 
   action Show(BookingOutcome o) {
@@ -38,15 +38,15 @@ public component TimetableScreen(int days = 14) {
                       || o.Result == BookingResult.Lapsed;
     Load();
   }
-  action Book(SessionLine l) { Show(BookSession(BookableSession.Single(s => s.Id == l.Id), forWhom!)); }
-  action Take(SessionLine l) { Show(AcceptOffer(Booking.Single(b => b.Id == l.BookingId))); }
-  action Decline(SessionLine l) { Show(DeclineOffer(Booking.Single(b => b.Id == l.BookingId))); }
+  action Book(SessionLine l) { Show(Booking.BookSession(BookableSession.Single(s => s.Id == l.Id), forWhom!)); }
+  action Take(SessionLine l) { Show(Booking.Single(b => b.Id == l.BookingId).AcceptOffer()); }
+  action Decline(SessionLine l) { Show(Booking.Single(b => b.Id == l.BookingId).DeclineOffer()); }
   action AskCancel(SessionLine l) { cancelling = l.BookingId ?? Guid.Empty; cancellingTitle = l.Title; cancellingLate = l.LateIfCancelled; }
   action StopCancel() { cancelling = Guid.Empty; }
   action Cancel() {
     var id = cancelling;
     cancelling = Guid.Empty;
-    Show(CancelBooking(Booking.Single(b => b.Id == id)));
+    Show(Booking.Single(b => b.Id == id).Cancel());
   }
 
   render {
@@ -91,7 +91,7 @@ public component TimetableScreen(int days = 14) {
 
 /// One session on the timetable, with what the person can do about it.
 [Composable]
-public component SessionRow(SessionLine l, Action<SessionLine> onBook, Action<SessionLine> onTake, Action<SessionLine> onDecline,
+internal component SessionRow(SessionLine l, Action<SessionLine> onBook, Action<SessionLine> onTake, Action<SessionLine> onDecline,
                             Action<SessionLine> onCancel) {
   render {
     Row(gap: 4, align: Align.Center, py: 3, borderBW: 1, border: Colors.Border, wrap: Wrapping.Wrap, role: UiRole.ListItem, label: l.Title) {

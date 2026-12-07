@@ -1,0 +1,9 @@
+namespace Osysharp.ClassBookings;
+
+/// What a freed place does. ⚠ Appended, never inserted.
+public enum WaitlistMode {
+  /// Offered to the first in line, held for them for `OfferWindow`, then passed on.
+  [Label("Offer the place")] Offer,
+  /// Booked for the first in line at once; they hear `BookingConfirmed` and may cancel like anyone.
+  [Label("Book them at once")] Promote,
+}

@@ -1,0 +1,6 @@
+namespace Osysharp.ClassBookings;
+
+/// THE SEAM — who takes the register: checks people in, walks them in, marks them absent, and reads who is booked. Whoever
+/// manages sessions, until the app widens it (`=> ManagesSessions || IsInstructor;`). A session's own instructor (a
+/// resource with their account) takes its register whatever this says.
+virtual policy TakesAttendance => ManagesSessions;

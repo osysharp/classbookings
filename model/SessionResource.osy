@@ -1,0 +1,42 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+/// Something a session holds while it runs. An instructor names their account (`Person`), so they see their own
+/// sessions and take their registers; a room or a piece of equipment may say how many people it takes (`Capacity`), and
+/// no session it holds may offer more places than that.
+[Unique(Name, "A resource with that name already exists.")]
+public entity SessionResource {
+  [Required, MaxLength(120)] string Name;
+  ResourceKind Kind = ResourceKind.Room;
+  /// The instructor's own account, when the resource is a person.
+  Principal? Person;
+  /// The most people it takes; empty when it does not limit a session (an instructor, usually).
+  [Min(1)] int? Capacity;
+  bool Active = true;
+  /// Bumped by every assignment and move, so two people assigning the same resource at once cannot both succeed.
+  [ConcurrencyCheck] int Holds = 0;
+
+  security {
+    allow read when IsAuthenticated;
+    allow create, update when ManagesSessions;
+    deny update Holds except via BookableSession.AssignResource, BookableSession.Move;
+  }
+
+  /// The other session `resource` is held by between `starts` and `ends`, or null when it is free then. Cancelled sessions
+  /// hold nothing.
+  internal BookableSession? ClashFor(BookableSession session, DateTime starts, DateTime ends) {
+    var near = SessionAssignment.Where(a => a.Resource == this && a.Session != session && !a.Session.Cancelled
+                                            && a.Session.StartsAt < ends && a.Session.StartsAt > starts - TimeSpan.FromDays(2))
+      .Select(a => a.Session).Take(50).ToList();
+    foreach (var other in near) {
+      if (other.StartsAt < ends && other.FinishesAt() > starts) { return other; }
+    }
+    return null;
+  }
+
+  internal string ClashSentence(BookableSession other) {
+    return this.Name + " is already in “" + other.Title + "” from " + other.StartsAt.ToString("d MMMM HH:mm") + " to "
+         + other.FinishesAt().ToString("HH:mm") + " UTC.";
+  }
+}

@@ -1,0 +1,8 @@
+namespace Osysharp.ClassBookings;
+
+/// THE SEAM — may somebody who has NOT signed in be told how full a session is: how many places are left and how many
+/// people are waiting — never who they are. Nobody, until the app says: `policy VisitorsSeePlacesLeft => true;`. It opens
+/// the rows of bookings to a visitor with every column that says whose they are hidden. Showing the SESSION to a
+/// visitor is the app's own grant on its session type; without this one, a visitor who asks for a count is refused
+/// (`BookableSession.PlacesLeft`, `BookableSession.WaitingCount`) rather than told that every place is free.
+virtual policy VisitorsSeePlacesLeft => false;

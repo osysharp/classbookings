@@ -1,0 +1,7 @@
+namespace Osysharp.ClassBookings;
+
+/// The session's number of places changed (`From` is how many it had). Places that were added have already gone to the
+/// people waiting — each of them heard as PlaceOffered or BookingConfirmed — so this is for whatever the app keeps or
+/// shows about the session itself: `[On] void Recount(PlacesChanged e) { … }`.
+[Event("Places changed")]
+public sealed class PlacesChanged { public BookableSession Session; public int From; }

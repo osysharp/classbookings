@@ -9,7 +9,7 @@ void LetTheOfferRun(string title, string name, TimeSpan by) {
   SeatOffer? offer = null;
   runas (Omar) {
     var session = Cls(title);
-    offer = OfferOf(Booking.Single(b => b.Session.Id == session.Id && b.Person.DisplayName == name));
+    offer = Booking.Single(b => b.Session.Id == session.Id && b.Person.DisplayName == name).CurrentOffer();
   }
   TestClock.Advance(by);
   runas (Omar) { Workflow.Settle(offer!); }

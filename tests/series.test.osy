@@ -19,16 +19,16 @@ SessionSeries Course() { return SessionSeries.Single(s => s.Title == "Thursday s
 [Test(ACourse)]
 void planning_makes_each_thursday_at_six_in_london_as_the_schools_own_class() {
   runas (Omar) {
-    var plan = PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60));
+    var plan = BookableSession.PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60));
     Assert.Equal(6, plan.Made);
     Assert.Equal(0, plan.Clashes.Count);
-    var made = UpcomingOf(Course());
+    var made = Course().Upcoming();
     Assert.Equal(6, made.Count);
     var london = TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
     foreach (var s in made) {
       Assert.Equal(18, TimeZoneInfo.ConvertTimeFromUtc(s.StartsAt, london).Hour);          // through the clocks going back, too
       Assert.Equal(DayOfWeek.Thursday, TimeZoneInfo.ConvertTimeFromUtc(s.StartsAt, london).DayOfWeek);
-      Assert.Equal("Chef Sam", HeldBy(s));
+      Assert.Equal("Chef Sam", s.HeldBy());
       Assert.Equal(6, s.Capacity);
     }
     Assert.Equal(6, CookingClass.Count(c => c.Cuisine == "Course"));
@@ -38,24 +38,24 @@ void planning_makes_each_thursday_at_six_in_london_as_the_schools_own_class() {
 [Test(ACourse)]
 void planning_again_makes_nothing_twice_and_keeps_a_moved_meeting_where_it_was_moved() {
   runas (Omar) {
-    var firstPlan = PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(20));
-    var first = UpcomingOf(Course())[0];
-    MoveSession(first, first.StartsAt.AddDays(1));                  // this week's supper is on Friday instead
-    var again = PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60));
+    var firstPlan = BookableSession.PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(20));
+    var first = Course().Upcoming()[0];
+    first.Move(first.StartsAt.AddDays(1));                  // this week's supper is on Friday instead
+    var again = BookableSession.PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60));
     Assert.Equal(6 - firstPlan.Made, again.Made);
-    Assert.Equal(6, UpcomingOf(Course()).Count);
-    Assert.Equal(1, UpcomingOf(Course()).Count(s => TimeZoneInfo.ConvertTimeFromUtc(s.StartsAt, TimeZoneInfo.FindSystemTimeZoneById("Europe/London")).DayOfWeek == DayOfWeek.Friday));
+    Assert.Equal(6, Course().Upcoming().Count);
+    Assert.Equal(1, Course().Upcoming().Count(s => TimeZoneInfo.ConvertTimeFromUtc(s.StartsAt, TimeZoneInfo.FindSystemTimeZoneById("Europe/London")).DayOfWeek == DayOfWeek.Friday));
   }
 }
 
 [Test(ACourse)]
 void a_day_the_chef_is_busy_is_still_planned_and_named() {
   runas (Omar) {
-    var firstDay = SeriesDays(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10))[0];
+    var firstDay = Course().Days(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10))[0];
     var clash = new CookingClass { Title = "Private dinner", StartsAt = TimeZoneInfo.ConvertTimeToUtc(firstDay.ToDateTime(new TimeOnly(18, 30)), Course().TimeZone), Capacity = 10 };
     UnitOfWork.Commit();
-    AssignResource(Cls("Private dinner"), Res("Chef Sam"));
-    var plan = PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60));
+    Cls("Private dinner").AssignResource(Res("Chef Sam"));
+    var plan = BookableSession.PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60));
     Assert.Equal(6, plan.Made);
     Assert.Equal(1, plan.Clashes.Count);
     Assert.Contains("Private dinner", plan.Clashes[0]);
@@ -64,16 +64,16 @@ void a_day_the_chef_is_busy_is_still_planned_and_named() {
 
 [Test(ACourse)]
 void a_member_books_the_whole_course_and_the_desk_ends_it_early() {
-  runas (Omar) { PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60)); }
+  runas (Omar) { BookableSession.PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(60)); }
   runas (Ana) {
-    var outcomes = BookSeries(Course(), Ana);
+    var outcomes = Course().Book(Ana);
     Assert.Equal(6, outcomes.Count(o => o.Result == BookingResult.Booked));
   }
   runas (Omar) {
-    var fromWeek4 = UpcomingOf(Course())[3].OccurrenceOn!.Value;
-    Assert.Equal(3, EndSeries(Course(), fromWeek4));
-    Assert.Equal(3, UpcomingOf(Course()).Count(s => !s.Cancelled));
-    Assert.Equal(0, PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(90)).Made);
+    var fromWeek4 = Course().Upcoming()[3].OccurrenceOn!.Value;
+    Assert.Equal(3, Course().End(fromWeek4));
+    Assert.Equal(3, Course().Upcoming().Count(s => !s.Cancelled));
+    Assert.Equal(0, BookableSession.PlanSeries(Course(), DateOnly.FromDateTime(DateTime.UtcNow).AddDays(90)).Made);
   }
   Assert.Equal(3, HeardCount("cancelled"));
 }

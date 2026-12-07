@@ -1,0 +1,4 @@
+namespace Osysharp.ClassBookings;
+
+/// What a booking call did.
+public enum BookingResult { Booked, Waitlisted, AlreadyBooked, Refused, SessionCancelled, Closed, Cancelled, Lapsed, NothingToDo, CheckedIn }

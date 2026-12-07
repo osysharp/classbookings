@@ -5,8 +5,8 @@ using Osysharp.ClassBookings;
 
 [Test(School)]
 void a_member_books_a_class_and_joins_a_waiting_list_on_the_timetable() {
-  runas (Ben) { BookSession(Cls("Sushi"), Ben); }
-  runas (Omar) { AssignResource(Cls("Pasta"), Res("Chef Sam")); AssignResource(Cls("Pasta"), Res("Kitchen 1")); }
+  runas (Ben) { Booking.BookSession(Cls("Sushi"), Ben); }
+  runas (Omar) { Cls("Pasta").AssignResource(Res("Chef Sam")); Cls("Pasta").AssignResource(Res("Kitchen 1")); }
   Ui.Viewport(1280, 900);
   Ui.SignInAs(Cy);
   Ui.Visit("/timetable");
@@ -36,10 +36,10 @@ void a_parent_books_for_her_son_by_choosing_him_first() {
 
 [Test(School)]
 void an_offered_place_is_taken_on_my_bookings_and_a_late_cancellation_says_so() {
-  runas (Ana) { BookSession(Cls("Sushi"), Ana); }
-  runas (Ben) { BookSession(Cls("Sushi"), Ben); }
-  runas (Ana) { CancelBooking(Mine("Sushi", Ana)); }
-  runas (Ben) { BookSession(Cls("Pasta"), Ben); }
+  runas (Ana) { Booking.BookSession(Cls("Sushi"), Ana); }
+  runas (Ben) { Booking.BookSession(Cls("Sushi"), Ben); }
+  runas (Ana) { Mine("Sushi", Ana).Cancel(); }
+  runas (Ben) { Booking.BookSession(Cls("Pasta"), Ben); }
   Ui.Viewport(1280, 900);
   Ui.SignInAs(Ben);
   Ui.Visit("/my-bookings");
@@ -88,7 +88,7 @@ void the_chef_sees_his_own_register_and_a_member_sees_none() {
 
 [Test(School)]
 void the_timetable_reads_on_a_phone_and_in_the_dark() {
-  runas (Omar) { AssignResource(Cls("Pasta"), Res("Chef Sam")); }
+  runas (Omar) { Cls("Pasta").AssignResource(Res("Chef Sam")); }
   Ui.Viewport(390, 844);
   Ui.SignInAs(Cy);
   Ui.Visit("/timetable");

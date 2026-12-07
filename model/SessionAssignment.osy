@@ -1,0 +1,32 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+/// A session holding a resource. Made only by `BookableSession.AssignResource`, which refuses a clash.
+[Unique(Session, Resource, "The session already holds that resource.")]
+public entity SessionAssignment {
+  [Required, Immutable] BookableSession Session;
+  [Required, Immutable] SessionResource Resource;
+
+  security {
+    allow read when IsAuthenticated;
+    allow create, delete when ManagesSessions;
+    deny create except via BookableSession.AssignResource;
+    deny delete except via Release;
+  }
+
+  /// Let `session` give up `resource`.
+  [Server, Authorize(ManagesSessions)]
+  public static void Release(BookableSession session, SessionResource resource) {
+    var held = SessionAssignment.FirstOrDefault(a => a.Session == session && a.Resource == resource);
+    if (held == null) { return; }
+    held.Delete();
+    UnitOfWork.Commit();
+  }
+
+  /// Does the caller take any register — the desk, or an instructor of some session?
+  internal static bool TakesAnyRegister() {
+    var me = CurrentPrincipal();
+    return TakesAttendance || SessionAssignment.Any(a => a.Resource.Person == me);
+  }
+}

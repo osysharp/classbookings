@@ -1,0 +1,29 @@
+namespace Osysharp.ClassBookings;
+
+// What the pages read: a session as one line of a timetable, from one person's side; a booking as a line of "my
+// bookings"; a person on a register. Each is read as the caller, so a line holds only what the caller may see.
+
+/// One session, from the side of the person a page is showing it for.
+public class SessionLine {
+  public Guid Id;
+  public string Title = "";
+  public DateTime StartsAt;
+  public DateTime EndsAt;
+  public string With = "";
+  public int Capacity;
+  public int Left;
+  public int Waiting;
+  public bool Cancelled;
+  public bool Full;
+  public bool WaitlistOpen;
+  /// The person's booking, if they have a live one: Booked, Waiting, Offered, Attended — or "".
+  public string Mine = "";
+  public Guid? BookingId;
+  public int? Seat;
+  public int? Position;
+  public DateTime? OfferUntil;
+  /// Why they may not book it now ("" when they may).
+  public string Refusal = "";
+  /// Cancelling now would be late.
+  public bool LateIfCancelled;
+}

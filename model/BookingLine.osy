@@ -1,0 +1,17 @@
+namespace Osysharp.ClassBookings;
+
+/// One booking on a "my bookings" page.
+public class BookingLine {
+  public Guid BookingId;
+  public Guid SessionId;
+  public string Person = "";
+  public string Title = "";
+  public DateTime StartsAt;
+  public string With = "";
+  public BookingState State;
+  public int? Seat;
+  public int? Position;
+  public DateTime? OfferUntil;
+  public bool LateIfCancelled;
+  public bool Past;
+}

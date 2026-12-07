@@ -5,425 +5,410 @@ namespace Osysharp.ClassBookings;
 using Osysharp.Identity;
 using Osysharp.Workflow;
 
-// ── the writer every other function goes through ──────────────────────────────────────────────────────────────────
-// The data refuses a direct write to a booking's state, place, queue number, offer and attendance times
-// (`deny update … except via Hold`). The public functions below decide who may do what; this makes the write.
+/// One person's place — or place in the queue — in one session. One row per (session, person): booking again after a
+/// cancel reuses it. A Booked, Offered or Attended row holds a numbered Seat, and no two rows of a session hold the same.
+[Unique(Session, Person, "That person already has a booking for this session.")]
+[Unique(Session, Seat, "That place is already taken.")]
+[Unique(Session, Ticket, "That queue number is already taken.")]
+public entity Booking {
+  [Required, Immutable] BookableSession Session;
+  [Required, Immutable] Principal Person;
+  /// Who made the booking: the person, somebody who acts for them, or the desk.
+  Principal? BookedBy;
+  [ConcurrencyCheck] BookingState State;
+  /// The numbered place (1 … Capacity), held while Booked, Offered or Attended.
+  [Min(1), ConcurrencyCheck] int? Seat;
+  /// The queue number — lower is earlier in line. Set when the person joins the waiting list.
+  int? Ticket;
+  [Immutable] DateTime CreatedAt = DateTime.UtcNow;
+  DateTime? OfferedAt;
+  DateTime? OfferExpiresAt;
+  DateTime? CancelledAt;
+  /// Cancelled inside the free-cancellation window — what a fee or a lost credit is decided on.
+  bool LateCancel = false;
+  DateTime? CheckedInAt;
 
-/// Move a booking to a state and set everything that goes with it, in one place. Internal: only the kit's functions call
-/// it, each after checking the caller.
-[Server, Authorize(IsAuthenticated)]
-internal void Hold(Booking booking, BookingState state, int? seat, int? ticket, DateTime? offeredAt, DateTime? offerExpiresAt) {
-  booking.State = state;
-  booking.Seat = seat;
-  booking.Ticket = ticket;
-  booking.OfferedAt = offeredAt;
-  booking.OfferExpiresAt = offerExpiresAt;
-  if (state == BookingState.Cancelled) { booking.CancelledAt = DateTime.UtcNow; }
-  if (state == BookingState.Booked || state == BookingState.Waiting) { booking.CancelledAt = null; booking.LateCancel = false; booking.CheckedInAt = null; }
-  if (state == BookingState.Attended) { booking.CheckedInAt = DateTime.UtcNow; }
-}
-
-/// Mark the cancellation of a confirmed booking as late. Internal, like `Hold`.
-[Server, Authorize(IsAuthenticated)]
-internal void MarkLate(Booking booking) {
-  booking.LateCancel = true;
-}
-
-/// Start the timer of an offered place.
-[Server, Authorize(IsAuthenticated)]
-internal SeatOffer OpenOffer(Booking booking, TimeSpan window) {
-  return new SeatOffer { Booking = booking, Window = window };
-}
-
-/// An offered place with its timer: one row per offer, tracked by `OfferLife`, which lapses it after `Window`.
-public enum OfferStatus { Open, Answered, Lapsed }
-
-public entity SeatOffer {
-  [Required, Immutable] Booking Booking;
-  [Immutable] TimeSpan Window;
-  [Immutable] DateTime IssuedAt = DateTime.UtcNow;
-  OfferStatus Status;                                 // no default — OfferLife owns it
+  invariant Seat == null || Seat <= Session.Capacity message "That place does not exist in this session.";
+  invariant State != BookingState.Booked || Seat != null message "A confirmed booking holds a place.";
+  invariant State != BookingState.Offered || Seat != null message "An offered booking holds a place.";
+  invariant State != BookingState.Attended || Seat != null message "An attended booking holds a place.";
+  invariant State != BookingState.Waiting || Seat == null message "A waiting booking holds no place.";
+  invariant State != BookingState.Cancelled || Seat == null message "A cancelled booking holds no place.";
+  invariant State != BookingState.Lapsed || Seat == null message "A lapsed booking holds no place.";
 
   security {
-    allow read when ManagesSessions;
-    allow create when IsAuthenticated;
-    deny create except via OpenOffer;
+    // Everybody signed in reads the rows, so counts and free places can be worked out as anybody — but who holds a row,
+    // who booked it and when are hidden from everyone but the person, those who booked or act for them, and the staff.
+    allow read when IsAuthenticated;
+    // …and, where the app says so, somebody who has not signed in: the same rows, for the same counts, with nobody in them.
+    allow read when VisitorsSeePlacesLeft;
+    deny read Person, BookedBy, CreatedAt, OfferedAt, OfferExpiresAt, CancelledAt, CheckedInAt when !TakesAttendance
+      where Person != user && BookedBy != user && !BooksFor(this.Person) && !BookableSession.TeachesSession(this.Session);
+    // Every column is closed to a direct write; the kit's functions are the only way in.
+    allow create, update when IsAuthenticated;
+    deny create except via BookSession, WalkIn;
+    deny update State, Seat, Ticket, OfferedAt, OfferExpiresAt, CancelledAt, CheckedInAt except via Hold;
+    deny update LateCancel except via Hold, MarkLate;
+    deny update BookedBy except via BookSession, WalkIn;
     allow delete when ManagesSessions;
-    deny delete except via ForgetBookingsOf;
+    deny delete except via ForgetOf;
   }
-}
 
-// ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  // ── the writer every other function goes through ──────────────────────────────────────────────────────────────────
+  // The data refuses a direct write to a booking's state, place, queue number, offer and attendance times
+  // (`deny update … except via Hold`). The public functions below decide who may do what; this makes the write.
 
-bool Live(Booking b) {
-  return b.State == BookingState.Booked || b.State == BookingState.Waiting || b.State == BookingState.Offered;
-}
-
-/// When `session` ends — its end, or an hour after it starts when it has none.
-public DateTime EndOf(BookableSession session) { return session.EndsAt ?? session.StartsAt + TimeSpan.FromHours(1); }
-
-/// The lowest numbered place of the session nobody holds, or null when every place is held.
-int? LowestFreeSeat(BookableSession session) {
-  var held = Booking.Where(b => b.Session == session && b.Seat != null).Select(b => b.Seat ?? 0).Take(session.Capacity + 1).ToList();
-  for (var seat = 1; seat <= session.Capacity; seat++) {
-    if (!held.Contains(seat)) { return seat; }
+  /// Move a booking to a state and set everything that goes with it, in one place. Internal: only the kit's functions call
+  /// it, each after checking the caller.
+  [Server, Authorize(IsAuthenticated)]
+  internal void Hold(BookingState state, int? seat, int? ticket, DateTime? offeredAt, DateTime? offerExpiresAt) {
+    this.State = state;
+    this.Seat = seat;
+    this.Ticket = ticket;
+    this.OfferedAt = offeredAt;
+    this.OfferExpiresAt = offerExpiresAt;
+    if (state == BookingState.Cancelled) { this.CancelledAt = DateTime.UtcNow; }
+    if (state == BookingState.Booked || state == BookingState.Waiting) { this.CancelledAt = null; this.LateCancel = false; this.CheckedInAt = null; }
+    if (state == BookingState.Attended) { this.CheckedInAt = DateTime.UtcNow; }
   }
-  return null;
-}
 
-int NextTicket(BookableSession session) {
-  var top = Booking.Where(b => b.Session == session).Max(b => b.Ticket);
-  return (top ?? 0) + 1;
-}
-
-/// Refuse a count to a visitor — somebody who is not signed in — in an app that has not said visitors see how full a
-/// session is. A count is worked out from the rows of bookings, and a visitor reads none of them: answered, they would
-/// be told every place is free. The app's own handlers and clocks have nobody signed in either, and read every row:
-/// `IsTheApp` is what tells them from a visitor.
-void CountsAreMineToSee() {
-  if (IsTheApp || CurrentPrincipal() != null || VisitorsSeePlacesLeft) { return; }
-  throw new NotAuthorized("How full a session is, is shown to people who have signed in. To show it to everyone, the app says: policy VisitorsSeePlacesLeft => true;");
-}
-
-/// How many places of the session are free right now (0 for a cancelled session). Somebody who has not signed in is
-/// refused unless the app says `policy VisitorsSeePlacesLeft => true;`.
-public int PlacesLeft(BookableSession session) {
-  CountsAreMineToSee();
-  if (session.Cancelled) { return 0; }
-  var held = Booking.Count(b => b.Session == session && b.Seat != null);
-  return Math.Max(0, session.Capacity - held);
-}
-
-/// How many people are waiting for a place in the session. Refused to a visitor as `PlacesLeft` is.
-public int WaitingCount(BookableSession session) {
-  CountsAreMineToSee();
-  return Booking.Count(b => b.Session == session && b.State == BookingState.Waiting);
-}
-
-/// Where a waiting booking stands in the queue (1 = next to be offered a place); null when it is not waiting.
-public int? QueuePosition(Booking booking) {
-  if (booking.State != BookingState.Waiting || booking.Ticket == null) { return null; }
-  var ahead = Booking.Count(b => b.Session == booking.Session && b.State == BookingState.Waiting && b.Ticket < booking.Ticket);
-  return ahead + 1;
-}
-
-/// The open offer behind an offered booking, if any.
-public SeatOffer? OfferOf(Booking booking) {
-  return SeatOffer.FirstOrDefault(o => o.Booking == booking && o.Status == OfferStatus.Open);
-}
-
-/// May the caller act on `booking`: the person, whoever booked it or acts for them, or whoever runs sessions?
-public bool MayAnswerFor(Booking booking) {
-  var me = CurrentPrincipal();
-  var person = booking.Person;
-  if (person == null || me == null) { return false; }       // not theirs to see, so not theirs to answer
-  return person.Id == me.Id || (booking.BookedBy != null && booking.BookedBy.Id == me.Id) || BooksFor(person) || ManagesSessions;
-}
-
-BookingOutcome Say(BookingResult result, Booking? booking, string message) {
-  return new BookingOutcome { Result = result, Booking = booking, Message = message };
-}
-
-string WhenText(DateTime at) { return at.ToString("d MMMM HH:mm") + " UTC"; }
-
-/// Why `person` may not book `session` now (everything but whether there is room), or null when they may: cancelled,
-/// started, not open yet, closed, or an app rule.
-public string? WhyNotBook(BookableSession session, Principal person) {
-  if (session.Cancelled) { return "This session has been cancelled."; }
-  var setup = App.Setting<ClassBookingsSetup>();
-  var now = DateTime.UtcNow;
-  if (session.StartsAt <= now) { return "This session has already started."; }
-  if (setup.ClosesBefore > TimeSpan.Zero && session.StartsAt - setup.ClosesBefore <= now) { return "Booking for this session has closed."; }
-  if (setup.OpensBefore > TimeSpan.Zero && session.StartsAt - setup.OpensBefore > now) {
-    return "Booking opens on " + WhenText(session.StartsAt - setup.OpensBefore) + ".";
+  /// Mark the cancellation of a confirmed booking as late. Internal, like `Booking.Hold`.
+  [Server, Authorize(IsAuthenticated)]
+  internal void MarkLate() {
+    this.LateCancel = true;
   }
-  foreach (var rule in App.Implementations<IBookingRule>()) {
-    var refusal = rule.Refusal(session, person);
-    if (refusal != null) { return refusal; }
+
+  // ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  internal bool Live() {
+    return this.State == BookingState.Booked || this.State == BookingState.Waiting || this.State == BookingState.Offered;
   }
-  return null;
-}
 
-// ── passing a free place to the people waiting ────────────────────────────────────────────────────────────────────
+  /// Where a waiting booking stands in the queue (1 = next to be offered a place); null when it is not waiting.
+  public int? QueuePosition() {
+    if (this.State != BookingState.Waiting || this.Ticket == null) { return null; }
+    var ahead = Booking.Count(b => b.Session == this.Session && b.State == BookingState.Waiting && b.Ticket < this.Ticket);
+    return ahead + 1;
+  }
 
-/// Offer (or, in `Promote` mode, give) every free place of the session to the next people in the queue whom the app's
-/// rules still allow, one commit each. Returns the bookings it moved, so the caller announces them once everything is
-/// stored. Safe to call at any time: with nothing free or nobody waiting it does nothing.
-List<Booking> FillVacancies(BookableSession session) {
-  var moved = new List<Booking>();
-  var setup = App.Setting<ClassBookingsSetup>();
-  var latest = session.StartsAt - setup.ClosesBefore;
-  if (session.Cancelled || latest <= DateTime.UtcNow) { return moved; }
-  var passedOver = new List<Guid>();
-  var stuck = 0;
-  while (stuck < 3) {
-    var seat = LowestFreeSeat(session);
-    if (seat == null) { break; }
-    var next = Booking.Where(b => b.Session == session && b.State == BookingState.Waiting && !passedOver.Contains(b.Id))
-      .OrderBy(b => b.Ticket).FirstOrDefault();
-    if (next == null) { break; }
-    if (WhyNotBook(session, next.Person) != null) { passedOver.Add(next.Id); continue; }
-    try {
-      var now = DateTime.UtcNow;
-      if (setup.Waitlist == WaitlistMode.Promote) {
-        Hold(next, BookingState.Booked, seat, null, null, null);
-      } else {
-        var until = now + setup.OfferWindow;
-        if (until > latest) { until = latest; }
-        Hold(next, BookingState.Offered, seat, next.Ticket, now, until);
-        OpenOffer(next, until - now);
-      }
-      UnitOfWork.Commit();
-      moved.Add(next);
-    } catch (ConflictException e) {
-      UnitOfWork.Discard();      // somebody else moved this booking or took this place first: look again
-      stuck++;
-    } catch (ValidationException e) {
-      UnitOfWork.Discard();
-      stuck++;
+  /// The open offer behind an offered booking, if any.
+  public SeatOffer? CurrentOffer() {
+    return SeatOffer.FirstOrDefault(o => o.Booking == this && o.Status == OfferStatus.Open);
+  }
+
+  /// May the caller act on `booking`: the person, whoever booked it or acts for them, or whoever runs sessions?
+  internal bool MayAnswerFor() {
+    var me = CurrentPrincipal();
+    var person = this.Person;
+    if (person == null || me == null) { return false; }       // not theirs to see, so not theirs to answer
+    return person.Id == me.Id || (this.BookedBy != null && this.BookedBy.Id == me.Id) || BooksFor(person) || ManagesSessions;
+  }
+
+  internal static BookingOutcome Say(BookingResult result, Booking? booking, string message) {
+    return new BookingOutcome { Result = result, Booking = booking, Message = message };
+  }
+
+  internal static string WhenText(DateTime at) { return at.ToString("d MMMM HH:mm") + " UTC"; }
+
+  internal static void Announce(List<Booking> moved) {
+    foreach (var b in moved) {
+      if (b.State == BookingState.Booked) { Raise(new BookingConfirmed { Booking = b }); }
+      else { Raise(new PlaceOffered { Booking = b }); }
     }
   }
-  return moved;
-}
 
-/// Hand the freed places of `session` to the people waiting — on the session's own clock, which runs as the system:
-/// whoever freed a place (a member cancelling) may not see who is waiting, and the app's rules are asked about each of
-/// them as they are, not as the canceller sees them.
-void PassOn(BookableSession session) {
-  StartClock(session);
-  UnitOfWork.Commit();
-  var clock = SessionClock.Single(c => c.Session == session);
-  if (clock.Stage != ClockStage.Closed) { SessionTimeline.RaiseVacancy(clock); }
-}
-
-void Announce(List<Booking> moved) {
-  foreach (var b in moved) {
-    if (b.State == BookingState.Booked) { Raise(new BookingConfirmed { Booking = b }); }
-    else { Raise(new PlaceOffered { Booking = b }); }
+  /// Stop the timer of an offered booking: it was answered, or the session went away.
+  internal void CloseOffer() {
+    var offer = SeatOffer.FirstOrDefault(o => o.Booking == this && o.Status == OfferStatus.Open);
+    if (offer != null) { OfferLife.RaiseWithdraw(offer); }
   }
-}
 
-/// Stop the timer of an offered booking: it was answered, or the session went away.
-void CloseOffer(Booking booking) {
-  var offer = SeatOffer.FirstOrDefault(o => o.Booking == booking && o.Status == OfferStatus.Open);
-  if (offer != null) { OfferLife.RaiseWithdraw(offer); }
-}
+  // ── booking ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// ── booking ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  /// Book `person` into the session — the caller, or somebody the caller books for (`BooksFor`). A free place goes to them
+  /// at once (the lowest free number); a full session puts them at the back of its waiting list, or refuses when it has
+  /// none. Cancelled, started, not-yet-open and closed sessions refuse, and so does any `IBookingRule`.
+  [Server, Authorize(BooksSessions)]
+  public static BookingOutcome BookSession(BookableSession session, Principal person) {
+    var me = CurrentPrincipal();
+    if (person.Id != me.Id && !BooksFor(person)) {
+      return Say(BookingResult.Refused, null, "You can only book for yourself or for someone you act for.");
+    }
+    for (var attempt = 0; attempt < 4; attempt++) {
+      if (session.Cancelled) { return Say(BookingResult.SessionCancelled, null, "This session has been cancelled."); }
+      if (session.StartsAt <= DateTime.UtcNow) { return Say(BookingResult.Closed, null, "This session has already started."); }
 
-/// Book `person` into the session — the caller, or somebody the caller books for (`BooksFor`). A free place goes to them
-/// at once (the lowest free number); a full session puts them at the back of its waiting list, or refuses when it has
-/// none. Cancelled, started, not-yet-open and closed sessions refuse, and so does any `IBookingRule`.
-[Server, Authorize(BooksSessions)]
-public BookingOutcome BookSession(BookableSession session, Principal person) {
-  var me = CurrentPrincipal();
-  if (person.Id != me.Id && !BooksFor(person)) {
-    return Say(BookingResult.Refused, null, "You can only book for yourself or for someone you act for.");
+      var existing = Booking.FirstOrDefault(b => b.Session == session && b.Person == person);
+      if (existing != null && existing.State == BookingState.Booked) {
+        return Say(BookingResult.AlreadyBooked, existing, "Already booked: place " + existing.Seat + ".");
+      }
+      if (existing != null && existing.State == BookingState.Waiting) {
+        return Say(BookingResult.AlreadyBooked, existing, "Already on the waiting list at number " + existing.QueuePosition() + ".");
+      }
+      if (existing != null && existing.State == BookingState.Offered) {
+        return Say(BookingResult.AlreadyBooked, existing, "A place is being held for this booking: take it before it passes on.");
+      }
+
+      var why = session.WhyNotBook(person);
+      if (why != null) {
+        return Say(why.StartsWith("Booking for this session has closed") ? BookingResult.Closed : BookingResult.Refused, null, why);
+      }
+
+      var seat = session.LowestFreeSeat();
+      if (seat == null && !session.WaitlistOpen) {
+        return Say(BookingResult.Refused, null, "This session is full and has no waiting list.");
+      }
+      var state = seat != null ? BookingState.Booked : BookingState.Waiting;
+      int? ticket = seat != null ? null : session.NextTicket();
+
+      try {
+        Booking booking;
+        if (existing != null) {
+          booking = existing;
+          booking.Hold(state, seat, ticket, null, null);
+          booking.BookedBy = me;
+        } else {
+          booking = new Booking { Session = session, Person = person, BookedBy = me, State = state, Seat = seat, Ticket = ticket };
+        }
+        SessionClock.Start(session);
+        UnitOfWork.Commit();
+        if (state == BookingState.Booked) {
+          Raise(new BookingConfirmed { Booking = booking });
+          return Say(BookingResult.Booked, booking, "Booked: place " + seat + ".");
+        }
+        Raise(new JoinedWaitlist { Booking = booking });
+        return Say(BookingResult.Waitlisted, booking, "The session is full. You are number " + booking.QueuePosition() + " on the waiting list.");
+      } catch (ConflictException e) {
+        UnitOfWork.Discard();      // somebody took the place or the queue number first: look again
+      } catch (ValidationException e) {
+        UnitOfWork.Discard();
+      }
+    }
+    return Say(BookingResult.Refused, null, "Too many people are booking at once. Please try again.");
   }
-  for (var attempt = 0; attempt < 4; attempt++) {
+
+  /// Would cancelling `booking` now be late — a confirmed place given up inside the free-cancellation window?
+  public bool CancellingIsLate() {
+    var window = App.Setting<ClassBookingsSetup>().CancelFreeUntil;
+    return this.State == BookingState.Booked && window > TimeSpan.Zero && DateTime.UtcNow > this.Session.StartsAt - window;
+  }
+
+  /// Give up a booking, a place on the waiting list or an offered place. A freed place goes to the first person waiting.
+  /// Giving up a confirmed place inside the free-cancellation window is LATE: it is recorded and the app hears
+  /// `LateCancellation` — unless whoever runs sessions cancels it with `waive`. Once the session has started only they can.
+  [Server]
+  public BookingOutcome Cancel(bool waive = false) {
+    if (!this.MayAnswerFor()) { return Say(BookingResult.Refused, this, "This is not your booking."); }
+    if (!this.Live()) { return Say(BookingResult.NothingToDo, this, "This booking is already cancelled."); }
+    if (this.Session.StartsAt <= DateTime.UtcNow && !ManagesSessions) {
+      return Say(BookingResult.Refused, this, "This session has started. Ask the desk.");
+    }
+    var hadPlace = this.Seat != null;
+    var late = this.CancellingIsLate() && !(waive && ManagesSessions);
+    this.CloseOffer();
+    this.Hold(BookingState.Cancelled, null, null, this.OfferedAt, null);
+    if (late) { this.MarkLate(); }
+    UnitOfWork.Commit();
+    Raise(new BookingCancelled { Booking = this });
+    if (late) { Raise(new LateCancellation { Booking = this }); }
+    if (hadPlace) { this.Session.PassOn(); }
+    return Say(BookingResult.Cancelled, this, late ? "Booking cancelled — late, inside the cancellation window." : "Booking cancelled.");
+  }
+
+  /// Take the place offered to a waiting person. If the offer ran out first the place has passed on and the booking
+  /// lapses — the message says so.
+  [Server]
+  public BookingOutcome AcceptOffer() {
+    if (!this.MayAnswerFor()) { return Say(BookingResult.Refused, this, "This is not your booking."); }
+    if (this.State != BookingState.Offered) { return Say(BookingResult.NothingToDo, this, "There is no offered place to take."); }
+    if (this.OfferExpiresAt != null && DateTime.UtcNow >= this.OfferExpiresAt) {
+      var lapsed = this.LapseOffer(true);
+      return Say(BookingResult.Lapsed, this, "Sorry, the offer ran out at " + WhenText(lapsed.OfferExpiresAt ?? DateTime.UtcNow)
+                                                 + " and the place has passed on. You can join the waiting list again.");
+    }
+    this.CloseOffer();
+    this.Hold(BookingState.Booked, this.Seat, null, this.OfferedAt, null);
+    UnitOfWork.Commit();
+    Raise(new BookingConfirmed { Booking = this });
+    return Say(BookingResult.Booked, this, "Booked: place " + this.Seat + ".");
+  }
+
+  /// Turn an offered place down: it passes to the next person in line at once.
+  [Server]
+  public BookingOutcome DeclineOffer() {
+    if (!this.MayAnswerFor()) { return Say(BookingResult.Refused, this, "This is not your booking."); }
+    if (this.State != BookingState.Offered) { return Say(BookingResult.NothingToDo, this, "There is no offered place to decline."); }
+    this.CloseOffer();
+    this.Hold(BookingState.Cancelled, null, null, this.OfferedAt, null);
+    UnitOfWork.Commit();
+    Raise(new BookingCancelled { Booking = this });
+    this.Session.PassOn();
+    return Say(BookingResult.Cancelled, this, "Offer declined; the place passes to the next person.");
+  }
+
+  /// An offer ran out unanswered: free its place, mark the booking lapsed and offer the place to the next person waiting.
+  /// Called by the offer's timer, and by an answer that arrives too late. Does nothing to a booking no longer offered.
+  internal Booking LapseOffer(bool stopTimer) {
+    if (this.State != BookingState.Offered) { return this; }
+    if (stopTimer) { this.CloseOffer(); }
+    var expired = this.OfferExpiresAt;
+    this.Hold(BookingState.Lapsed, null, null, this.OfferedAt, expired);
+    UnitOfWork.Commit();
+    Raise(new OfferLapsed { Booking = this });
+    this.Session.PassOn();
+    return this;
+  }
+
+  /// Forget a person: every booking they hold or held goes — for an erasure request, or someone who left. Freed places
+  /// go to the people waiting. Answers how many bookings went.
+  [Server, Authorize(ManagesSessions)]
+  [SuppressWarning("cost-unbounded-read")]   // one person's bookings, each deleted
+  public static int ForgetOf(Principal person) {
+    var mine = Booking.Where(b => b.Person.Id == person.Id).ToList();
+    List<BookableSession> freed = [];
+    foreach (var b in mine) {
+      if (b.Seat != null && b.Session.StartsAt > DateTime.UtcNow && !freed.Any(s => s.Id == b.Session.Id)) { freed.Add(b.Session); }
+      b.CloseOffer();
+      foreach (var o in SeatOffer.Where(o => o.Booking == b).ToList()) { o.Delete(); }
+      b.Delete();
+    }
+    UnitOfWork.Commit();
+    foreach (var s in freed) { s.PassOn(); }
+    return mine.Count;
+  }
+
+  /// Check a booked person in. Whoever takes the register may, from when booking closes until the register closes; the
+  /// person (or whoever books for them) may too when the app allows self check-in, from `CheckInOpensBefore` the start
+  /// until it ends.
+  [Server, Authorize(IsAuthenticated)]
+  public BookingOutcome CheckIn() {
+    var session = this.Session;
+    var setup = App.Setting<ClassBookingsSetup>();
+    var now = DateTime.UtcNow;
+    var staff = session.MayTakeRegister();
+    if (!staff) {
+      if (!setup.SelfCheckIn || !this.MayAnswerFor()) { return Say(BookingResult.Refused, this, "Check in at the desk."); }
+      if (now < session.StartsAt - setup.CheckInOpensBefore) {
+        return Say(BookingResult.Refused, this, "Check-in opens " + WhenText(session.StartsAt - setup.CheckInOpensBefore) + ".");
+      }
+      if (now > session.FinishesAt()) { return Say(BookingResult.Refused, this, "This session has ended."); }
+    }
+    if (session.RegisterClosedAt != null) { return Say(BookingResult.Refused, this, "The register for this session has closed."); }
+    if (this.State == BookingState.Attended) { return Say(BookingResult.NothingToDo, this, "Already checked in."); }
+    if (this.State != BookingState.Booked && this.State != BookingState.NoShow) {
+      return Say(BookingResult.Refused, this, "Only a confirmed booking can be checked in.");
+    }
+    this.Hold(BookingState.Attended, this.Seat, null, this.OfferedAt, null);
+    UnitOfWork.Commit();
+    Raise(new CheckedIn { Booking = this });
+    return Say(BookingResult.CheckedIn, this, "Checked in.");
+  }
+
+  /// Take back a check-in made by mistake. Whoever takes the register, until it closes.
+  [Server, Authorize(IsAuthenticated)]
+  public void UndoCheckIn() {
+    if (!this.Session.MayTakeRegister()) { throw new NotAuthorized("Only whoever takes the register can change it."); }
+    if (this.Session.RegisterClosedAt != null) { throw new ValidationException("The register for this session has closed."); }
+    if (this.State != BookingState.Attended) { return; }
+    this.Hold(BookingState.Booked, this.Seat, null, this.OfferedAt, null);
+    UnitOfWork.Commit();
+  }
+
+  /// Mark a booked person absent once the session has started. The app hears `NoShow`.
+  [Server, Authorize(IsAuthenticated)]
+  public void MarkNoShow() {
+    if (!this.Session.MayTakeRegister()) { throw new NotAuthorized("Only whoever takes the register can change it."); }
+    if (this.Session.StartsAt > DateTime.UtcNow) { throw new ValidationException("Nobody is absent before the session starts."); }
+    if (this.State != BookingState.Booked) { return; }
+    this.Hold(BookingState.NoShow, this.Seat, null, this.OfferedAt, null);
+    UnitOfWork.Commit();
+    Raise(new NoShow { Booking = this });
+  }
+
+  /// Somebody arrives at the door: book them into a free place and check them in, in one step — past the booking window and
+  /// the app's booking rules (the person taking the register decides), never past the places. A person already booked is
+  /// simply checked in.
+  [Server, Authorize(IsAuthenticated)]
+  public static BookingOutcome WalkIn(BookableSession session, Principal person) {
+    if (!session.MayTakeRegister()) { return Say(BookingResult.Refused, null, "Only whoever takes the register can walk someone in."); }
     if (session.Cancelled) { return Say(BookingResult.SessionCancelled, null, "This session has been cancelled."); }
-    if (session.StartsAt <= DateTime.UtcNow) { return Say(BookingResult.Closed, null, "This session has already started."); }
-
+    if (session.RegisterClosedAt != null) { return Say(BookingResult.Refused, null, "The register for this session has closed."); }
     var existing = Booking.FirstOrDefault(b => b.Session == session && b.Person == person);
-    if (existing != null && existing.State == BookingState.Booked) {
-      return Say(BookingResult.AlreadyBooked, existing, "Already booked: place " + existing.Seat + ".");
-    }
-    if (existing != null && existing.State == BookingState.Waiting) {
-      return Say(BookingResult.AlreadyBooked, existing, "Already on the waiting list at number " + QueuePosition(existing) + ".");
-    }
-    if (existing != null && existing.State == BookingState.Offered) {
-      return Say(BookingResult.AlreadyBooked, existing, "A place is being held for this booking: take it before it passes on.");
-    }
-
-    var why = WhyNotBook(session, person);
-    if (why != null) {
-      return Say(why.StartsWith("Booking for this session has closed") ? BookingResult.Closed : BookingResult.Refused, null, why);
-    }
-
-    var seat = LowestFreeSeat(session);
-    if (seat == null && !session.WaitlistOpen) {
-      return Say(BookingResult.Refused, null, "This session is full and has no waiting list.");
-    }
-    var state = seat != null ? BookingState.Booked : BookingState.Waiting;
-    int? ticket = seat != null ? null : NextTicket(session);
-
-    try {
-      Booking booking;
-      if (existing != null) {
-        booking = existing;
-        Hold(booking, state, seat, ticket, null, null);
-        booking.BookedBy = me;
-      } else {
-        booking = new Booking { Session = session, Person = person, BookedBy = me, State = state, Seat = seat, Ticket = ticket };
-      }
-      StartClock(session);
-      UnitOfWork.Commit();
-      if (state == BookingState.Booked) {
+    if (existing != null && (existing.State == BookingState.Booked || existing.State == BookingState.NoShow)) { return existing.CheckIn(); }
+    if (existing != null && existing.State == BookingState.Attended) { return Say(BookingResult.NothingToDo, existing, "Already checked in."); }
+    for (var attempt = 0; attempt < 4; attempt++) {
+      var seat = session.LowestFreeSeat();
+      if (seat == null) { return Say(BookingResult.Refused, null, "The session is full."); }
+      try {
+        Booking booking;
+        if (existing != null) {
+          booking = existing;
+          if (existing.State == BookingState.Offered) { existing.CloseOffer(); }
+          booking.Hold(BookingState.Attended, existing.Seat ?? seat, null, null, null);
+          booking.BookedBy = CurrentPrincipal();
+        } else {
+          booking = new Booking { Session = session, Person = person, BookedBy = CurrentPrincipal(), State = BookingState.Attended, Seat = seat,
+                                  CheckedInAt = DateTime.UtcNow };
+        }
+        SessionClock.Start(session);
+        UnitOfWork.Commit();
         Raise(new BookingConfirmed { Booking = booking });
-        return Say(BookingResult.Booked, booking, "Booked: place " + seat + ".");
+        Raise(new CheckedIn { Booking = booking });
+        return Say(BookingResult.CheckedIn, booking, "Walked in and checked in: place " + booking.Seat + ".");
+      } catch (ConflictException e) {
+        UnitOfWork.Discard();
+        existing = Booking.FirstOrDefault(b => b.Session == session && b.Person == person);
+      } catch (ValidationException e) {
+        UnitOfWork.Discard();
+        existing = Booking.FirstOrDefault(b => b.Session == session && b.Person == person);
       }
-      Raise(new JoinedWaitlist { Booking = booking });
-      return Say(BookingResult.Waitlisted, booking, "The session is full. You are number " + QueuePosition(booking) + " on the waiting list.");
-    } catch (ConflictException e) {
-      UnitOfWork.Discard();      // somebody took the place or the queue number first: look again
-    } catch (ValidationException e) {
-      UnitOfWork.Discard();
     }
+    return Say(BookingResult.Refused, null, "The register is busy. Please try again.");
   }
-  return Say(BookingResult.Refused, null, "Too many people are booking at once. Please try again.");
-}
 
-/// Would cancelling `booking` now be late — a confirmed place given up inside the free-cancellation window?
-public bool CancellingIsLate(Booking booking) {
-  var window = App.Setting<ClassBookingsSetup>().CancelFreeUntil;
-  return booking.State == BookingState.Booked && window > TimeSpan.Zero && DateTime.UtcNow > booking.Session.StartsAt - window;
-}
-
-/// Give up a booking, a place on the waiting list or an offered place. A freed place goes to the first person waiting.
-/// Giving up a confirmed place inside the free-cancellation window is LATE: it is recorded and the app hears
-/// `LateCancellation` — unless whoever runs sessions cancels it with `waive`. Once the session has started only they can.
-[Server]
-public BookingOutcome CancelBooking(Booking booking, bool waive = false) {
-  if (!MayAnswerFor(booking)) { return Say(BookingResult.Refused, booking, "This is not your booking."); }
-  if (!Live(booking)) { return Say(BookingResult.NothingToDo, booking, "This booking is already cancelled."); }
-  if (booking.Session.StartsAt <= DateTime.UtcNow && !ManagesSessions) {
-    return Say(BookingResult.Refused, booking, "This session has started. Ask the desk.");
-  }
-  var hadPlace = booking.Seat != null;
-  var late = CancellingIsLate(booking) && !(waive && ManagesSessions);
-  CloseOffer(booking);
-  Hold(booking, BookingState.Cancelled, null, null, booking.OfferedAt, null);
-  if (late) { MarkLate(booking); }
-  UnitOfWork.Commit();
-  Raise(new BookingCancelled { Booking = booking });
-  if (late) { Raise(new LateCancellation { Booking = booking }); }
-  if (hadPlace) { PassOn(booking.Session); }
-  return Say(BookingResult.Cancelled, booking, late ? "Booking cancelled — late, inside the cancellation window." : "Booking cancelled.");
-}
-
-/// Take the place offered to a waiting person. If the offer ran out first the place has passed on and the booking
-/// lapses — the message says so.
-[Server]
-public BookingOutcome AcceptOffer(Booking booking) {
-  if (!MayAnswerFor(booking)) { return Say(BookingResult.Refused, booking, "This is not your booking."); }
-  if (booking.State != BookingState.Offered) { return Say(BookingResult.NothingToDo, booking, "There is no offered place to take."); }
-  if (booking.OfferExpiresAt != null && DateTime.UtcNow >= booking.OfferExpiresAt) {
-    var lapsed = LapseOffer(booking, true);
-    return Say(BookingResult.Lapsed, booking, "Sorry, the offer ran out at " + WhenText(lapsed.OfferExpiresAt ?? DateTime.UtcNow)
-                                               + " and the place has passed on. You can join the waiting list again.");
-  }
-  CloseOffer(booking);
-  Hold(booking, BookingState.Booked, booking.Seat, null, booking.OfferedAt, null);
-  UnitOfWork.Commit();
-  Raise(new BookingConfirmed { Booking = booking });
-  return Say(BookingResult.Booked, booking, "Booked: place " + booking.Seat + ".");
-}
-
-/// Turn an offered place down: it passes to the next person in line at once.
-[Server]
-public BookingOutcome DeclineOffer(Booking booking) {
-  if (!MayAnswerFor(booking)) { return Say(BookingResult.Refused, booking, "This is not your booking."); }
-  if (booking.State != BookingState.Offered) { return Say(BookingResult.NothingToDo, booking, "There is no offered place to decline."); }
-  CloseOffer(booking);
-  Hold(booking, BookingState.Cancelled, null, null, booking.OfferedAt, null);
-  UnitOfWork.Commit();
-  Raise(new BookingCancelled { Booking = booking });
-  PassOn(booking.Session);
-  return Say(BookingResult.Cancelled, booking, "Offer declined; the place passes to the next person.");
-}
-
-/// An offer ran out unanswered: free its place, mark the booking lapsed and offer the place to the next person waiting.
-/// Called by the offer's timer, and by an answer that arrives too late. Does nothing to a booking no longer offered.
-internal Booking LapseOffer(Booking booking, bool stopTimer) {
-  if (booking.State != BookingState.Offered) { return booking; }
-  if (stopTimer) { CloseOffer(booking); }
-  var expired = booking.OfferExpiresAt;
-  Hold(booking, BookingState.Lapsed, null, null, booking.OfferedAt, expired);
-  UnitOfWork.Commit();
-  Raise(new OfferLapsed { Booking = booking });
-  PassOn(booking.Session);
-  return booking;
-}
-
-/// The timer behind an offered place. It starts with the offer and ends either answered (taken, declined, or the session
-/// cancelled) or lapsed: after the window the booking lapses and the place passes on. An offer already answered has no
-/// timer left, so an old timer can never undo a later answer.
-workflow OfferLife {
-  Tracks    = SeatOffer.Status;
-  Autostart = true;
-  Initial   = Open;
-
-  event Withdraw();
-
-  state Open {
-    Expire { Within = this.Item.Window; Accrues = false; }
-    subscribe Withdraw();
-    on Withdraw { goto Answered; }
-    on Expire {
-      // An offer made since (declined, joined again and offered again) has its own timer: this one lapses nothing.
-      var newer = SeatOffer.Any(o => o.Booking == this.Item.Booking && o.IssuedAt > this.Item.IssuedAt);
-      if (!newer) { LapseOffer(this.Item.Booking, false); }
-      goto Lapsed;
+  /// The live and coming bookings of the caller and of everyone the caller books for, soonest first — then the last
+  /// month's, most recent first, when `withPast`.
+  public static List<BookingLine> Mine(bool withPast = false) {
+    var me = CurrentPrincipal();
+    var now = DateTime.UtcNow;
+    var since = withPast ? now.AddDays(-31) : now.AddHours(-12);
+    List<Guid> people = [];
+    foreach (var p in App.Setting<ClassBookingsSetup>().People.BookableBy(me)) { people.Add(p.Id); }
+    if (!people.Contains(me.Id)) { people.Add(me.Id); }
+    var rows = Booking.Where(b => people.Contains(b.Person.Id) && b.Session.StartsAt >= since && b.State != BookingState.Lapsed)
+      .OrderBy(b => b.Session.StartsAt).Take(300).ToList();
+    List<BookingLine> lines = [];
+    foreach (var b in rows) {
+      lines.Add(new BookingLine {
+        BookingId = b.Id, SessionId = b.Session.Id, Person = b.Person.DisplayName != "" ? b.Person.DisplayName : b.Person.Email,
+        Title = b.Session.Title, StartsAt = b.Session.StartsAt, With = b.Session.HeldBy(), State = b.State, Seat = b.Seat,
+        Position = b.QueuePosition(), OfferUntil = b.OfferExpiresAt, LateIfCancelled = b.CancellingIsLate(), Past = b.Session.StartsAt < now,
+      });
     }
+    return lines;
   }
-  terminal success Answered { }
-  terminal success Lapsed { }
+
+  /// The people the caller may book for, themself first (the app's `ClassBookingsSetup.People`).
+  [Server]
+  public static List<Principal> PeopleIBookFor() {
+    var me = CurrentPrincipal();
+    var people = App.Setting<ClassBookingsSetup>().People.BookableBy(me);
+    return people.Count == 0 ? [me] : people;
+  }
+
+  /// People the register finds for a walk-in by `text` — for whoever takes registers, and nobody else.
+  [Server]
+  public static List<Principal> FindWalkIns(string text) {
+    if (!SessionAssignment.TakesAnyRegister()) { return []; }
+    return App.Setting<ClassBookingsSetup>().People.Find(text);
+  }
+
+  /// A person for a walk-in who has no account (the app's `NewWalkIn`), or null when the app adds none.
+  [Server]
+  public static Principal? NewWalkInPerson(string name) {
+    if (!SessionAssignment.TakesAnyRegister()) { throw new NotAuthorized("Only whoever takes the register adds a walk-in."); }
+    if (name.Trim() == "") { throw new ValidationException("Give the walk-in's name."); }
+    return App.Setting<ClassBookingsSetup>().People.NewWalkIn(name.Trim());
+  }
 }
 
-// ── managing sessions ─────────────────────────────────────────────────────────────────────────────────────────────
-
-/// Cancel a session: every live booking is cancelled (heard as BookingCancelled, never as late), then the session itself
-/// (SessionCancelled). Answers how many bookings were cancelled; 0 when it was cancelled already.
-[Server, Authorize(ManagesSessions)]
-[SuppressWarning("cost-unbounded-read")]   // every live booking of ONE session: that is the whole job, and each is written
-public int CancelSession(BookableSession session) {
-  if (session.Cancelled) { return 0; }
-  var live = Booking.Where(b => b.Session == session && (b.State == BookingState.Booked || b.State == BookingState.Waiting || b.State == BookingState.Offered)).ToList();
-  foreach (var b in live) {
-    CloseOffer(b);
-    Hold(b, BookingState.Cancelled, null, null, b.OfferedAt, null);
-  }
-  session.Cancelled = true;
-  UnitOfWork.Commit();
-  foreach (var b in live) { Raise(new BookingCancelled { Booking = b }); }
-  Raise(new SessionCancelled { Session = session });
-  return live.Count;
-}
-
-/// Change how many places a session has. Refused with the sentence to show when a held place would no longer exist, or
-/// the session's room holds fewer; more places go to the people waiting at once, and the app hears `PlacesChanged`.
-[Server, Authorize(ManagesSessions)]
-public void SetCapacity(BookableSession session, int capacity) {
-  if (capacity < 0) { throw new ValidationException("A session cannot have fewer than no places."); }
-  var highest = Booking.Where(b => b.Session == session && b.Seat != null).Max(b => b.Seat);
-  if (highest != null && highest > capacity) {
-    throw new ValidationException($"Place {highest} is held — the session cannot go below {highest} places.");
-  }
-  var tooSmall = SmallestResourceCapacity(session);
-  if (tooSmall != null && capacity > tooSmall) {
-    throw new ValidationException($"The session's resources hold {tooSmall} at most.");
-  }
-  var from = session.Capacity;
-  session.Capacity = capacity;
-  UnitOfWork.Commit();
-  PassOn(session);
-  if (from != capacity) { Raise(new PlacesChanged { Session = session, From = from }); }
-}
-
-/// Forget a person: every booking they hold or held goes — for an erasure request, or someone who left. Freed places
-/// go to the people waiting. Answers how many bookings went.
-[Server, Authorize(ManagesSessions)]
-[SuppressWarning("cost-unbounded-read")]   // one person's bookings, each deleted
-public int ForgetBookingsOf(Principal person) {
-  var mine = Booking.Where(b => b.Person.Id == person.Id).ToList();
-  List<BookableSession> freed = [];
-  foreach (var b in mine) {
-    if (b.Seat != null && b.Session.StartsAt > DateTime.UtcNow && !freed.Any(s => s.Id == b.Session.Id)) { freed.Add(b.Session); }
-    CloseOffer(b);
-    foreach (var o in SeatOffer.Where(o => o.Booking == b).ToList()) { o.Delete(); }
-    b.Delete();
-  }
-  UnitOfWork.Commit();
-  foreach (var s in freed) { PassOn(s); }
-  return mine.Count;
-}

@@ -1,0 +1,312 @@
+# restructure.plan — Osysharp.ClassBookings
+# Written by `osy restructure --plan`. It changes no source: review it in a diff, then choose
+#   a home: add `pin <Name> -> <Type>` under "pins";
+#   a name: edit the third column of its line in the rename list;
+#   a class or an actor stays a type where it is: add `keep <Name>` under "pins";
+#   a narrower member: add `private <Name>` or `internal <Name>` under "pins" (the tool never narrows by itself).
+# Run `osy restructure --plan` again: it keeps your lines and checks each one.
+# `osy restructure --apply` moves exactly the rows below, and refuses a plan the code no longer gives.
+#
+# folder: the whole package
+# 113 declarations: 66 given a home (43 as instance members, 2 beside their type), 0 tied, 0 with no home, 47 stay.
+# names: 17 renamed, 0 need a name, 47 keep theirs.
+
+## dependents — 2 projects use the package: read for what they name, rewritten by --apply, checked and tested with it
+../privacy-class-bookings        package
+../privacy-class-bookings/tests  app
+
+## docs — 2 pages read, 6 osy samples: rewritten by --apply through the same map; a part of a sample that does not parse is left as it is
+../../Docs/reference/scheduling/class-bookings-kit.md
+README.md
+# left untouched, does not parse as Osy#: ../../Docs/reference/scheduling/class-bookings-kit.md:58
+# left untouched, does not parse as Osy#: README.md:34
+
+## prose that may name a moved declaration — bare words, not rewritten: read each, and rewrite the ones that mean it
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: AcceptOffer
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: BookSession
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: CancelBooking
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: CancelSession
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: DeclineOffer
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: MoveSession
+# ../../Docs/reference/scheduling/class-bookings-kit.md:16: SetCapacity
+# ../../Docs/reference/scheduling/class-bookings-kit.md:17: CheckIn
+# ../../Docs/reference/scheduling/class-bookings-kit.md:17: WalkIn
+# ../../Docs/reference/scheduling/class-bookings-kit.md:18: CloseRegister
+# ../../Docs/reference/scheduling/class-bookings-kit.md:19: BookSeries
+# ../../Docs/reference/scheduling/class-bookings-kit.md:19: EndSeries
+# ../../Docs/reference/scheduling/class-bookings-kit.md:19: PlanSeries
+# ../../Docs/reference/scheduling/class-bookings-kit.md:20: AssignResource
+
+## homes — name, kind, home, as; why; how many references name it
+AcceptOffer               function  -> Booking             instance (booking)  # first parameter · 6 references in 4 files
+Announce                  function  -> Booking             static              # names it most · 2 references in 1 file
+AssignResource            function  -> BookableSession     instance (session)  # first parameter · 23 references in 6 files
+BookSeries                function  -> SessionSeries       instance (series)   # first parameter · 1 reference in 1 file
+BookSession               function  -> Booking             static              # named in Booking's security · 72 references in 10 files
+CancelBooking             function  -> Booking             instance (booking)  # first parameter · 26 references in 8 files
+CancelSession             function  -> BookableSession     instance (session)  # named in BookableSession's security · 6 references in 4 files
+CancellingIsLate          function  -> Booking             instance (booking)  # first parameter · 5 references in 3 files
+CheckIn                   function  -> Booking             instance (booking)  # first parameter · 11 references in 3 files
+ClashFor                  function  -> SessionResource     instance (resource) # first parameter · 2 references in 1 file
+ClashSentence             function  -> SessionResource     instance (resource) # first parameter · 2 references in 1 file
+CloseOffer                function  -> Booking             instance (booking)  # first parameter · 7 references in 2 files
+CloseRegister             function  -> BookableSession     instance (session)  # named in BookableSession's security · 2 references in 2 files
+CountsAreMineToSee        function  -> BookableSession     static              # its users · 2 references in 1 file
+DeclineOffer              function  -> Booking             instance (booking)  # first parameter · 5 references in 4 files
+EndOf                     function  -> BookableSession     instance (session)  # first parameter · 7 references in 3 files
+EndSeries                 function  -> SessionSeries       instance (series)   # first parameter · 1 reference in 1 file
+FillVacancies             function  -> BookableSession     instance (session)  # first parameter · 2 references in 1 file
+FindWalkIns               function  -> Booking             static              # pinned · 1 reference in 1 file
+ForgetBookingsOf          function  -> Booking             static              # pinned · 6 references in 4 files
+HeldBy                    function  -> BookableSession     instance (session)  # first parameter · 5 references in 4 files
+Hold                      function  -> Booking             instance (booking)  # named in Booking's security · 15 references in 2 files
+LapseOffer                function  -> Booking             instance (booking)  # first parameter · 2 references in 1 file
+LineFor                   function  -> BookableSession     instance (session)  # first parameter · 1 reference in 1 file
+Live                      function  -> Booking             instance (b)        # first parameter · 1 reference in 1 file
+LowestFreeSeat            function  -> BookableSession     instance (session)  # first parameter · 3 references in 2 files
+MarkLate                  function  -> Booking             instance (booking)  # named in Booking's security · 2 references in 1 file
+MarkNoShow                function  -> Booking             instance (booking)  # first parameter · 4 references in 2 files
+MayAnswerFor              function  -> Booking             instance (booking)  # first parameter · 4 references in 2 files
+MayTakeRegister           function  -> BookableSession     instance (session)  # first parameter · 6 references in 2 files
+MoveSession               function  -> BookableSession     instance (session)  # first parameter · 6 references in 5 files
+MyBookings                function  -> Booking             static              # names it most · 2 references in 2 files
+NewWalkInPerson           function  -> Booking             static              # pinned · 1 reference in 1 file
+NextTicket                function  -> BookableSession     instance (session)  # first parameter · 1 reference in 1 file
+OfferOf                   function  -> Booking             instance (booking)  # first parameter · 2 references in 2 files
+OpenOffer                 function  -> SeatOffer           static              # named in SeatOffer's security · 2 references in 1 file
+PassOn                    function  -> BookableSession     instance (session)  # first parameter · 5 references in 1 file
+PeopleIBookFor            function  -> Booking             static              # pinned · 1 reference in 1 file
+PlacesLeft                function  -> BookableSession     instance (session)  # first parameter · 15 references in 6 files
+PlanSeries                function  -> BookableSession     static              # named in BookableSession's security · 7 references in 2 files
+QueuePosition             function  -> Booking             instance (booking)  # first parameter · 10 references in 4 files
+RegisterOf                function  -> BookableSession     instance (session)  # first parameter · 7 references in 3 files
+RegistersToday            function  -> BookableSession     static              # pinned · 2 references in 1 file
+ReleaseResource           function  -> SessionAssignment   static              # named in SessionAssignment's security · 1 reference in 1 file
+ResourcesOf               function  -> BookableSession     instance (session)  # first parameter · 3 references in 1 file
+RosterOf                  function  -> BookableSession     instance (session)  # first parameter · 1 reference in 1 file
+Say                       function  -> Booking             static              # names it most · 36 references in 2 files
+SendReminders             function  -> SessionClock        static              # its one caller · 1 reference in 1 file
+SeriesDays                function  -> SessionSeries       instance (series)   # first parameter · 2 references in 2 files
+SessionsTaughtBy          function  -> BookableSession     static              # returns its type · 1 reference in 1 file
+SetCapacity               function  -> BookableSession     instance (session)  # named in BookableSession's security · 9 references in 5 files
+SmallestResourceCapacity  function  -> BookableSession     instance (session)  # first parameter · 2 references in 2 files
+StartClock                function  -> SessionClock        static              # named in SessionClock's security · 4 references in 2 files
+TakesAnyRegister          function  -> SessionAssignment   static              # names it most · 2 references in 1 file
+TeachesSession            policy    -> Booking             policy              # pinned · 1 reference in 1 file
+Timetable                 function  -> BookableSession     static              # names it most · 4 references in 2 files
+UndoCheckIn               function  -> Booking             instance (booking)  # first parameter · 2 references in 2 files
+UntilRegisterCloses       function  -> BookableSession     instance (session)  # first parameter · 2 references in 1 file
+UntilReminder             function  -> BookableSession     instance (session)  # first parameter · 3 references in 1 file
+UpcomingOf                function  -> SessionSeries       instance (series)   # first parameter · 7 references in 2 files
+WaitingCount              function  -> BookableSession     instance (session)  # first parameter · 4 references in 2 files
+WalkIn                    function  -> Booking             static              # named in Booking's security · 6 references in 3 files
+WhenText                  function  -> Booking             static              # pinned · 3 references in 2 files
+WhyNotBook                function  -> BookableSession     instance (session)  # first parameter · 3 references in 2 files
+
+## beside — a workflow stays its own type, in its tracked entity's file
+OfferLife                 workflow  -> SeatOffer           # it tracks SeatOffer; a workflow stays its own type
+SessionTimeline           workflow  -> SessionClock        # it tracks SessionClock; a workflow stays its own type
+
+## files — each goes to a file of its own, named after it, beside the one it leaves (the layout: a file is about one thing)
+OfferStatus               enum      -> model/OfferStatus.osy     # from model/Booking.osy
+SeatOffer                 entity    -> model/SeatOffer.osy       # from model/Booking.osy
+OfferLife                 workflow  -> model/SeatOffer.osy       # from model/Booking.osy
+ManagesSessions           policy    -> model/ManagesSessions.osy # from model/ClassBookings.osy
+TakesAttendance           policy    -> model/TakesAttendance.osy # from model/ClassBookings.osy
+BooksSessions             policy    -> model/BooksSessions.osy   # from model/ClassBookings.osy
+BooksFor                  policy    -> model/BooksFor.osy        # from model/ClassBookings.osy
+VisitorsSeePlacesLeft     policy    -> model/VisitorsSeePlacesLeft.osy # from model/ClassBookings.osy
+ClassBookingsSetup        class     -> model/ClassBookingsSetup.osy # from model/ClassBookings.osy
+WaitlistMode              enum      -> model/WaitlistMode.osy    # from model/ClassBookings.osy
+SessionPeople             class     -> model/SessionPeople.osy   # from model/ClassBookings.osy
+SessionMaker              class     -> model/SessionMaker.osy    # from model/ClassBookings.osy
+IBookingRule              interface -> model/IBookingRule.osy    # from model/ClassBookings.osy
+BookableSession           entity    -> model/BookableSession.osy # from model/ClassBookings.osy
+BookingState              enum      -> model/BookingState.osy    # from model/ClassBookings.osy
+BookingResult             enum      -> model/BookingResult.osy   # from model/ClassBookings.osy
+BookingOutcome            class     -> model/BookingOutcome.osy  # from model/ClassBookings.osy
+BookingConfirmed          class     -> model/BookingConfirmed.osy # from model/ClassBookings.osy
+JoinedWaitlist            class     -> model/JoinedWaitlist.osy  # from model/ClassBookings.osy
+PlaceOffered              class     -> model/PlaceOffered.osy    # from model/ClassBookings.osy
+OfferLapsed               class     -> model/OfferLapsed.osy     # from model/ClassBookings.osy
+BookingCancelled          class     -> model/BookingCancelled.osy # from model/ClassBookings.osy
+LateCancellation          class     -> model/LateCancellation.osy # from model/ClassBookings.osy
+SessionCancelled          class     -> model/SessionCancelled.osy # from model/ClassBookings.osy
+PlacesChanged             class     -> model/PlacesChanged.osy   # from model/ClassBookings.osy
+SessionMoved              class     -> model/SessionMoved.osy    # from model/ClassBookings.osy
+SessionReminder           class     -> model/SessionReminder.osy # from model/ClassBookings.osy
+CheckedIn                 class     -> model/CheckedIn.osy       # from model/ClassBookings.osy
+NoShow                    class     -> model/NoShow.osy          # from model/ClassBookings.osy
+TimetablePage             component -> model/TimetablePage.osy   # from model/Pages.osy
+MyBookingsPage            component -> model/MyBookingsPage.osy  # from model/Pages.osy
+RegisterPage              component -> model/RegisterPage.osy    # from model/Pages.osy
+ClockStage                enum      -> model/ClockStage.osy      # from model/Register.osy
+SessionClock              entity    -> model/SessionClock.osy    # from model/Register.osy
+SessionTimeline           workflow  -> model/SessionClock.osy    # from model/Register.osy
+RegisterSession           class     -> model/RegisterSession.osy # from model/RegisterScreen.osy
+ResourceKind              enum      -> model/ResourceKind.osy    # from model/Resources.osy
+SessionResource           entity    -> model/SessionResource.osy # from model/Resources.osy
+SessionAssignment         entity    -> model/SessionAssignment.osy # from model/Resources.osy
+SessionSeries             entity    -> model/SessionSeries.osy   # from model/Series.osy
+SeriesPlan                class     -> model/SeriesPlan.osy      # from model/Series.osy
+SessionLine               class     -> model/SessionLine.osy     # from model/Views.osy
+BookingLine               class     -> model/BookingLine.osy     # from model/Views.osy
+RosterLine                class     -> model/RosterLine.osy      # from model/Views.osy
+
+## stays
+BookableSession           entity    # a type of its own
+Booking                   entity    # a type of its own
+BookingCancelled          class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.BookingCancelled`, and its webhook name is made from it — and no migration line renames one
+BookingConfirmed          class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.BookingConfirmed`, and its webhook name is made from it — and no migration line renames one
+BookingLine               class     # kept a type of its own: your `keep` line
+BookingOutcome            class     # kept a type of its own: your `keep` line
+BookingResult             enum      # an enum keeps its name and place (it may type a stored field)
+BookingState              enum      # an enum keeps its name and place (it may type a stored field)
+BooksFor                  policy    # a virtual or supplied policy is answered by its top-level name; it stays (design §2.3)
+BooksSessions             policy    # a virtual or supplied policy is answered by its top-level name; it stays (design §2.3)
+CheckedIn                 class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.CheckedIn`, and its webhook name is made from it — and no migration line renames one
+ClassBookingsSetup        class     # its full name is a stored key — `Osysharp.ClassBookings.ClassBookingsSetup.<Field>` keys the organization's policy rules and their exceptions — and no migration line renames one
+ClockStage                enum      # an enum keeps its name and place (it may type a stored field)
+IBookingRule              interface # an interface stays its own type
+JoinedWaitlist            class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.JoinedWaitlist`, and its webhook name is made from it — and no migration line renames one
+LateCancellation          class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.LateCancellation`, and its webhook name is made from it — and no migration line renames one
+ManagesSessions           policy    # a virtual or supplied policy is answered by its top-level name; it stays (design §2.3)
+MyBookingsPage            component # a type of its own
+MyBookingsScreen          component # a type of its own
+NoShow                    class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.NoShow`, and its webhook name is made from it — and no migration line renames one
+OfferLapsed               class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.OfferLapsed`, and its webhook name is made from it — and no migration line renames one
+OfferStatus               enum      # an enum keeps its name and place (it may type a stored field)
+PlaceOffered              class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.PlaceOffered`, and its webhook name is made from it — and no migration line renames one
+PlacesChanged             class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.PlacesChanged`, and its webhook name is made from it — and no migration line renames one
+RegisterPage              component # a type of its own
+RegisterScreen            component # a type of its own
+RegisterSession           class     # kept a type of its own: your `keep` line
+ResourceKind              enum      # an enum keeps its name and place (it may type a stored field)
+RosterLine                class     # kept a type of its own: your `keep` line
+SeatOffer                 entity    # a type of its own
+SeriesPlan                class     # kept a type of its own: your `keep` line
+SessionAssignment         entity    # a type of its own
+SessionCancelled          class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.SessionCancelled`, and its webhook name is made from it — and no migration line renames one
+SessionClock              entity    # a type of its own
+SessionLine               class     # kept a type of its own: your `keep` line
+SessionMaker              class     # a class with behaviour stays its own type
+SessionMoved              class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.SessionMoved`, and its webhook name is made from it — and no migration line renames one
+SessionPeople             class     # a class with behaviour stays its own type
+SessionReminder           class     # its full name is a stored key — every event raised keeps `Osysharp.ClassBookings.SessionReminder`, and its webhook name is made from it — and no migration line renames one
+SessionResource           entity    # a type of its own
+SessionRow                component # a type of its own
+SessionSeries             entity    # a type of its own
+TakesAttendance           policy    # a virtual or supplied policy is answered by its top-level name; it stays (design §2.3)
+TimetablePage             component # a type of its own
+TimetableScreen           component # a type of its own
+VisitorsSeePlacesLeft     policy    # a virtual or supplied policy is answered by its top-level name; it stays (design §2.3)
+WaitlistMode              enum      # an enum keeps its name and place (it may type a stored field)
+
+## ties — nothing is guessed: each stays where it is until you pin it
+
+## no home — nothing ties it to one of the folder's types; it stays
+
+## could be instance — its first parameter is its home, but it is published by name, a saga undo calls it, it has overloads, a caller passes null or it is [JudgedFor] a parameter, so it stays static
+
+## could be private — every reference is inside its home; the tool never narrows, a reviewer may (`private <Name>` under "pins")
+CountsAreMineToSee
+LineFor
+Live
+MayAnswerFor
+ResourcesOf
+RosterOf
+Say
+SendReminders
+
+## internal components — public, and drawn only by the package's own components: --apply writes `internal component` (a public component is the package's surface; draw it from an app, or name it in the package's docs, to keep it public)
+SessionRow                # drawn only by TimetableScreen
+
+## pins
+pin FindWalkIns -> Booking
+pin ForgetBookingsOf -> Booking
+pin NewWalkInPerson -> Booking
+pin PeopleIBookFor -> Booking
+pin RegistersToday -> BookableSession
+pin TeachesSession -> Booking
+pin WhenText -> Booking
+keep BookingLine
+keep BookingOutcome
+keep RegisterSession
+keep RosterLine
+keep SeriesPlan
+keep SessionLine
+internal CountsAreMineToSee
+internal LineFor
+internal Live
+internal MayAnswerFor
+internal ResourcesOf
+internal RosterOf
+internal Say
+internal SendReminders
+internal WhenText
+
+## rename list — old name, the tool's proposal, the name it gets. Edit the third column to choose another.
+AcceptOffer               booking.AcceptOffer                 booking.AcceptOffer
+Announce                  Booking.Announce                    Booking.Announce
+AssignResource            session.AssignResource              session.AssignResource
+BookSeries                series.BookSeries                   series.Book                         # yours
+BookSession               Booking.BookSession                 Booking.BookSession
+CancelBooking             booking.CancelBooking               booking.Cancel                      # needs a name: one word (candidate `Cancel`); yours
+CancelSession             session.CancelSession               session.Cancel                      # yours
+CancellingIsLate          booking.CancellingIsLate            booking.CancellingIsLate
+CheckIn                   booking.CheckIn                     booking.CheckIn
+ClashFor                  resource.ClashFor                   resource.ClashFor
+ClashSentence             resource.ClashSentence              resource.ClashSentence
+CloseOffer                booking.CloseOffer                  booking.CloseOffer
+CloseRegister             session.CloseRegister               session.CloseRegister
+CountsAreMineToSee        BookableSession.CountsAreMineToSee  BookableSession.CountsAreMineToSee
+DeclineOffer              booking.DeclineOffer                booking.DeclineOffer
+EndOf                     session.EndOf                       session.FinishesAt                  # yours
+EndSeries                 series.EndSeries                    series.End                          # yours
+FillVacancies             session.FillVacancies               session.FillVacancies
+FindWalkIns               Booking.FindWalkIns                 Booking.FindWalkIns
+ForgetBookingsOf          Booking.ForgetOf                    Booking.ForgetOf
+HeldBy                    session.HeldBy                      session.HeldBy
+Hold                      booking.Hold                        booking.Hold
+LapseOffer                booking.LapseOffer                  booking.LapseOffer
+LineFor                   session.LineFor                     session.LineFor
+Live                      b.Live                              b.Live
+LowestFreeSeat            session.LowestFreeSeat              session.LowestFreeSeat
+MarkLate                  booking.MarkLate                    booking.MarkLate
+MarkNoShow                booking.MarkNoShow                  booking.MarkNoShow
+MayAnswerFor              booking.MayAnswerFor                booking.MayAnswerFor
+MayTakeRegister           session.MayTakeRegister             session.MayTakeRegister
+MoveSession               session.MoveSession                 session.Move                        # yours
+MyBookings                Booking.MyBookings                  Booking.Mine                        # needs a name: one word (candidate `My`); yours
+NewWalkInPerson           Booking.NewWalkInPerson             Booking.NewWalkInPerson
+NextTicket                session.NextTicket                  session.NextTicket
+OfferOf                   booking.OfferOf                     booking.CurrentOffer                # yours
+OpenOffer                 SeatOffer.OpenOffer                 SeatOffer.OpenOffer
+PassOn                    session.PassOn                      session.PassOn
+PeopleIBookFor            Booking.PeopleIBookFor              Booking.PeopleIBookFor
+PlacesLeft                session.PlacesLeft                  session.PlacesLeft
+PlanSeries                BookableSession.PlanSeries          BookableSession.PlanSeries
+QueuePosition             booking.QueuePosition               booking.QueuePosition
+RegisterOf                session.RegisterOf                  session.RegisterLines               # yours
+RegistersToday            BookableSession.RegistersToday      BookableSession.RegistersToday
+ReleaseResource           SessionAssignment.ReleaseResource   SessionAssignment.Release           # yours
+ResourcesOf               session.ResourcesOf                 session.Resources                   # yours
+RosterOf                  session.RosterOf                    session.Roster                      # yours
+Say                       Booking.Say                         Booking.Say
+SendReminders             SessionClock.SendReminders          SessionClock.SendReminders
+SeriesDays                series.SeriesDays                   series.Days                         # needs a name: one word (candidate `Days`); yours
+SessionsTaughtBy          BookableSession.TaughtBy            BookableSession.TaughtBy
+SetCapacity               session.SetCapacity                 session.SetCapacity
+SmallestResourceCapacity  session.SmallestResourceCapacity    session.SmallestResourceCapacity
+StartClock                SessionClock.StartClock             SessionClock.Start                  # yours
+TakesAnyRegister          SessionAssignment.TakesAnyRegister  SessionAssignment.TakesAnyRegister
+TeachesSession            Booking.TeachesSession              Booking.TeachesSession
+Timetable                 BookableSession.Timetable           BookableSession.Timetable
+UndoCheckIn               booking.UndoCheckIn                 booking.UndoCheckIn
+UntilRegisterCloses       session.UntilRegisterCloses         session.UntilRegisterCloses
+UntilReminder             session.UntilReminder               session.UntilReminder
+UpcomingOf                series.UpcomingOf                   series.Upcoming                     # yours
+WaitingCount              session.WaitingCount                session.WaitingCount
+WalkIn                    Booking.WalkIn                      Booking.WalkIn
+WhenText                  Booking.WhenText                    Booking.WhenText
+WhyNotBook                session.WhyNotBook                  session.WhyNotBook

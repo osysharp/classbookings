@@ -1,0 +1,8 @@
+namespace Osysharp.ClassBookings;
+
+/// What happened, and a sentence to show.
+public class BookingOutcome {
+  public BookingResult Result;
+  public Booking? Booking;
+  public string Message = "";
+}

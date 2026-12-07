@@ -1,0 +1,75 @@
+namespace Osysharp.ClassBookings;
+
+/// A session's clock — one per session, started by its first booking. Tracked by `SessionTimeline`.
+[Unique(Session, "That session already has a clock.")]
+public entity SessionClock {
+  [Required, Immutable] BookableSession Session;
+  ClockStage Stage;                                   // no default — SessionTimeline owns it
+  security {
+    // Readable by everyone who may book: the first booking of a session starts its clock, and every later one must see
+    // that it has one (a clock holds nothing about anybody).
+    allow read when IsAuthenticated;
+    allow create when IsAuthenticated;
+    deny create except via Start;
+  }
+
+  /// Start the session's clock if it has none. Internal: booking and walking in call it.
+  [Server, Authorize(IsAuthenticated)]
+  internal static void Start(BookableSession session) {
+    if (SessionClock.Any(c => c.Session == session)) { return; }
+    new SessionClock { Session = session };
+  }
+
+  /// Remind everyone booked — once, by the clock.
+  internal static void SendReminders(BookableSession session) {
+    if (App.Setting<ClassBookingsSetup>().RemindBefore <= TimeSpan.Zero || session.Cancelled) { return; }
+    foreach (var b in Booking.Where(b => b.Session == session && b.State == BookingState.Booked).Take(1000).ToList()) {
+      Raise(new SessionReminder { Booking = b });
+    }
+  }
+}
+
+/// A session's day: the reminder before it, the register after it — and, whenever a place frees up, passing it to the
+/// people waiting. A moved session re-arms both (`BookableSession.Move` raises
+/// `Recheck`); a cancelled one does neither.
+workflow SessionTimeline {
+  Tracks    = SessionClock.Stage;
+  Autostart = true;
+  Initial   = Upcoming;
+
+  event Recheck();
+  event Vacancy();
+
+  state Upcoming {
+    Expire { Within = this.Item.Session.UntilReminder(); Accrues = false; }
+    subscribe Recheck();
+    subscribe Vacancy();
+    on Recheck { goto Upcoming; }
+    on Vacancy { Booking.Announce(this.Item.Session.FillVacancies()); goto Upcoming; }
+    on Expire {
+      if (this.Item.Session.Cancelled) { goto Closed; }
+      if (this.Item.Session.UntilReminder() > TimeSpan.FromMinutes(1)) { goto Upcoming; }   // moved later since it was armed
+      SessionClock.SendReminders(this.Item.Session);
+      goto Running;
+    }
+  }
+
+  state Running {
+    Expire { Within = this.Item.Session.UntilRegisterCloses(); Accrues = false; }
+    subscribe Recheck();
+    subscribe Vacancy();
+    on Vacancy { Booking.Announce(this.Item.Session.FillVacancies()); goto Running; }
+    on Recheck {
+      if (this.Item.Session.UntilReminder() > TimeSpan.FromMinutes(1)) { goto Upcoming; }
+      goto Running;
+    }
+    on Expire {
+      if (this.Item.Session.Cancelled) { goto Closed; }
+      if (this.Item.Session.UntilRegisterCloses() > TimeSpan.FromMinutes(1)) { goto Running; }
+      this.Item.Session.CloseRegister();
+      goto Closed;
+    }
+  }
+
+  terminal success Closed { }
+}

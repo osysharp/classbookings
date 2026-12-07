@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// The person arrived and was checked in.
+[Event("Checked in")]
+public sealed class CheckedIn { public Booking Booking; }

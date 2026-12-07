@@ -1,0 +1,12 @@
+namespace Osysharp.ClassBookings;
+
+/// Where a booking stands. ⚠ Appended, never inserted.
+public enum BookingState {
+  [Label("Booked")] Booked,
+  [Label("Waiting")] Waiting,
+  [Label("Place offered")] Offered,
+  [Label("Cancelled")] Cancelled,
+  [Label("Offer lapsed")] Lapsed,
+  [Label("Attended")] Attended,
+  [Label("Absent")] NoShow,
+}

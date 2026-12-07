@@ -1,0 +1,7 @@
+namespace Osysharp.ClassBookings;
+
+// The seams, the setup, the session and the booking.
+
+/// THE SEAM — who runs sessions: creates, moves and cancels them, changes their places, assigns instructors and rooms,
+/// and sees every booking with its person. Nobody, until the app says: `policy ManagesSessions => IsDesk;`.
+virtual policy ManagesSessions => false;

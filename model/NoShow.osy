@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// The register closed and the person never came — what the app charges for, if it does.
+[Event("No-show")]
+public sealed class NoShow { public Booking Booking; }

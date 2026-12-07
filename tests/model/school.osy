@@ -11,7 +11,7 @@ policy IsDesk => RoleGrant.Any(g => g.Member == user && g.Role == AppRole.Desk);
 
 policy ManagesSessions => IsDesk;
 policy TakesAttendance => IsDesk;
-policy BooksFor(Principal person) => person == user || ActsForDependant(person);
+policy BooksFor(Principal person) => person == user || Guardianship.ActsForDependant(person);
 policy ManagesGuardianships => IsDesk;
 policy MakesManagedAccounts => IsAuthenticated;
 // The school shows how full a session is to everyone once it says so — a row, so a test can see both sides.
@@ -61,9 +61,9 @@ class KnifeSkillsRule : IBookingRule {
 
 /// A parent books for their children; the desk makes an account for a walk-in who has none.
 class SchoolPeople : SessionPeople {
-  public override List<Principal> BookableBy(Principal me) { return MeAndMyDependants(); }
+  public override List<Principal> BookableBy(Principal me) { return Family.MeAndMyDependants(); }
   public override Principal? NewWalkIn(string name) {
-    var made = MakeManagedAccount(name, false);
+    var made = ManagedAccountRequest.Make(name, false);
     UnitOfWork.Commit();
     return ManagedAccountRequest.Single(r => r.Id == made.Id).Account;
   }
@@ -109,7 +109,7 @@ entity Heard {
 [On] void HearPlaces(PlacesChanged e) {
   new Heard { Kind = "places", About = e.Session.Id };
   new Heard { Kind = "places-from-" + e.From, About = e.Session.Id };
-  new Heard { Kind = "places-left-" + PlacesLeft(e.Session), About = e.Session.Id };
+  new Heard { Kind = "places-left-" + e.Session.PlacesLeft(), About = e.Session.Id };
   UnitOfWork.Commit();
 }
 [On] void HearMoved(SessionMoved e) { new Heard { Kind = "moved", About = e.Session.Id }; UnitOfWork.Commit(); }

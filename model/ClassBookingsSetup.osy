@@ -1,0 +1,30 @@
+namespace Osysharp.ClassBookings;
+
+/// How the app configures the kit: `app.ClassBookings = new ClassBookingsSetup { CancelFreeUntil = TimeSpan.FromHours(24) };`.
+/// Every member has a working default.
+[AppSetting("ClassBookings")]
+public class ClassBookingsSetup {
+  /// How long a person has to take an offered place before it passes to the next in line.
+  public TimeSpan OfferWindow = TimeSpan.FromHours(2);
+  /// What happens when a place frees up: offer it to the first in line (`Offer`), or book them into it at once (`Promote`).
+  public WaitlistMode Waitlist = WaitlistMode.Offer;
+  /// How long before a session booking opens. Zero: as soon as the session exists.
+  public TimeSpan OpensBefore = TimeSpan.Zero;
+  /// How long before a session booking closes. Zero: when it starts.
+  public TimeSpan ClosesBefore = TimeSpan.Zero;
+  /// Cancelling a confirmed booking later than this before the start is a LATE cancellation: the place is still freed,
+  /// and the app hears `LateCancellation` (to charge a fee or take a credit, with its own payments). Zero: never late.
+  public TimeSpan CancelFreeUntil = TimeSpan.FromHours(12);
+  /// When a booked person is reminded before a session (the app hears `SessionReminder`). Zero: no reminder.
+  public TimeSpan RemindBefore = TimeSpan.FromHours(24);
+  /// How long after a session ends its register closes by itself: anyone booked and not checked in is marked absent,
+  /// and the app hears `NoShow`.
+  public TimeSpan CloseRegisterAfter = TimeSpan.FromMinutes(30);
+  /// May people check themselves in (a kiosk, their phone at the door) from `CheckInOpensBefore` the start until it ends?
+  public bool SelfCheckIn = false;
+  public TimeSpan CheckInOpensBefore = TimeSpan.FromMinutes(30);
+  /// The people a person books for, and how the desk finds and adds a walk-in — derive `SessionPeople` and override.
+  public SessionPeople People = new SessionPeople();
+  /// What kind of session a series makes — derive `SessionMaker` to make the app's own.
+  public SessionMaker Maker = new SessionMaker();
+}

@@ -1,0 +1,12 @@
+namespace Osysharp.ClassBookings;
+
+// What a session holds while it runs: an instructor, a room, a lane, a piece of equipment — and the rule that no two
+// sessions hold one at the same time. Moving a session re-checks every one it holds.
+
+/// What kind of resource it is. ⚠ Appended, never inserted.
+public enum ResourceKind {
+  [Label("Instructor")] Instructor,
+  [Label("Room")] Room,
+  [Label("Equipment")] Equipment,
+  [Label("Other")] Other,
+}

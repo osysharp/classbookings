@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// The session moved; everyone booked or waiting should be told. `From` is when it started before.
+[Event("Session moved")]
+public sealed class SessionMoved { public BookableSession Session; public DateTime From; }

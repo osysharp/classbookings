@@ -1,0 +1,381 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+/// The base an app derives its own sessions from — a class, a clinic, a lesson — adding its own fields. Whoever
+/// `ManagesSessions` reads, creates and edits it (the kit's grant, which `Extensible` adds to what the derived type
+/// states). Its places change only through `BookableSession.SetCapacity`, its times through `BookableSession.Move`, and its cancellation through
+/// `BookableSession.Cancel`, whoever writes. Grants are otherwise never inherited: the derived entity states who else reads it —
+/// `security { allow read when IsAuthenticated; }` — and without that only managers see its rows, so nobody can book.
+[Authority(Extensible)]
+public entity BookableSession {
+  [Required, MaxLength(160)] string Title;
+  DateTime StartsAt;
+  DateTime? EndsAt;
+  [Min(0)] int Capacity;
+  bool Cancelled = false;
+  bool WaitlistOpen = true;
+  /// The series it was planned from, and the day it stands for in that series — a moved occurrence keeps its day.
+  SessionSeries? Series;
+  DateOnly? OccurrenceOn;
+  /// When its register closed: from then on nobody is checked in or marked absent.
+  DateTime? RegisterClosedAt;
+
+  security {
+    allow read, create, update when ManagesSessions;
+    deny update Capacity except via SetCapacity;
+    deny update StartsAt, EndsAt except via Move;
+    deny update Cancelled except via Cancel;
+    deny update RegisterClosedAt except via CloseRegister;
+    deny update Series, OccurrenceOn except via PlanSeries;
+  }
+
+  /// When `session` ends — its end, or an hour after it starts when it has none.
+  internal DateTime FinishesAt() { return this.EndsAt ?? this.StartsAt + TimeSpan.FromHours(1); }
+
+  /// The lowest numbered place of the session nobody holds, or null when every place is held.
+  internal int? LowestFreeSeat() {
+    var held = Booking.Where(b => b.Session == this && b.Seat != null).Select(b => b.Seat ?? 0).Take(this.Capacity + 1).ToList();
+    for (var seat = 1; seat <= this.Capacity; seat++) {
+      if (!held.Contains(seat)) { return seat; }
+    }
+    return null;
+  }
+
+  internal int NextTicket() {
+    var top = Booking.Where(b => b.Session == this).Max(b => b.Ticket);
+    return (top ?? 0) + 1;
+  }
+
+  /// Refuse a count to a visitor — somebody who is not signed in — in an app that has not said visitors see how full a
+  /// session is. A count is worked out from the rows of bookings, and a visitor reads none of them: answered, they would
+  /// be told every place is free. The app's own handlers and clocks have nobody signed in either, and read every row:
+  /// `IsTheApp` is what tells them from a visitor.
+  internal static void CountsAreMineToSee() {
+    if (IsTheApp || CurrentPrincipal() != null || VisitorsSeePlacesLeft) { return; }
+    throw new NotAuthorized("How full a session is, is shown to people who have signed in. To show it to everyone, the app says: policy VisitorsSeePlacesLeft => true;");
+  }
+
+  /// How many places of the session are free right now (0 for a cancelled session). Somebody who has not signed in is
+  /// refused unless the app says `policy VisitorsSeePlacesLeft => true;`.
+  public int PlacesLeft() {
+    CountsAreMineToSee();
+    if (this.Cancelled) { return 0; }
+    var held = Booking.Count(b => b.Session == this && b.Seat != null);
+    return Math.Max(0, this.Capacity - held);
+  }
+
+  /// How many people are waiting for a place in the session. Refused to a visitor as `BookableSession.PlacesLeft` is.
+  public int WaitingCount() {
+    CountsAreMineToSee();
+    return Booking.Count(b => b.Session == this && b.State == BookingState.Waiting);
+  }
+
+  /// Why `person` may not book `session` now (everything but whether there is room), or null when they may: cancelled,
+  /// started, not open yet, closed, or an app rule.
+  internal string? WhyNotBook(Principal person) {
+    if (this.Cancelled) { return "This session has been cancelled."; }
+    var setup = App.Setting<ClassBookingsSetup>();
+    var now = DateTime.UtcNow;
+    if (this.StartsAt <= now) { return "This session has already started."; }
+    if (setup.ClosesBefore > TimeSpan.Zero && this.StartsAt - setup.ClosesBefore <= now) { return "Booking for this session has closed."; }
+    if (setup.OpensBefore > TimeSpan.Zero && this.StartsAt - setup.OpensBefore > now) {
+      return "Booking opens on " + Booking.WhenText(this.StartsAt - setup.OpensBefore) + ".";
+    }
+    foreach (var rule in App.Implementations<IBookingRule>()) {
+      var refusal = rule.Refusal(this, person);
+      if (refusal != null) { return refusal; }
+    }
+    return null;
+  }
+
+  // ── passing a free place to the people waiting ────────────────────────────────────────────────────────────────────
+
+  /// Offer (or, in `Promote` mode, give) every free place of the session to the next people in the queue whom the app's
+  /// rules still allow, one commit each. Returns the bookings it moved, so the caller announces them once everything is
+  /// stored. Safe to call at any time: with nothing free or nobody waiting it does nothing.
+  internal List<Booking> FillVacancies() {
+    var moved = new List<Booking>();
+    var setup = App.Setting<ClassBookingsSetup>();
+    var latest = this.StartsAt - setup.ClosesBefore;
+    if (this.Cancelled || latest <= DateTime.UtcNow) { return moved; }
+    var passedOver = new List<Guid>();
+    var stuck = 0;
+    while (stuck < 3) {
+      var seat = this.LowestFreeSeat();
+      if (seat == null) { break; }
+      var next = Booking.Where(b => b.Session == this && b.State == BookingState.Waiting && !passedOver.Contains(b.Id))
+        .OrderBy(b => b.Ticket).FirstOrDefault();
+      if (next == null) { break; }
+      if (this.WhyNotBook(next.Person) != null) { passedOver.Add(next.Id); continue; }
+      try {
+        var now = DateTime.UtcNow;
+        if (setup.Waitlist == WaitlistMode.Promote) {
+          next.Hold(BookingState.Booked, seat, null, null, null);
+        } else {
+          var until = now + setup.OfferWindow;
+          if (until > latest) { until = latest; }
+          next.Hold(BookingState.Offered, seat, next.Ticket, now, until);
+          SeatOffer.OpenOffer(next, until - now);
+        }
+        UnitOfWork.Commit();
+        moved.Add(next);
+      } catch (ConflictException e) {
+        UnitOfWork.Discard();      // somebody else moved this booking or took this place first: look again
+        stuck++;
+      } catch (ValidationException e) {
+        UnitOfWork.Discard();
+        stuck++;
+      }
+    }
+    return moved;
+  }
+
+  /// Hand the freed places of `session` to the people waiting — on the session's own clock, which runs as the system:
+  /// whoever freed a place (a member cancelling) may not see who is waiting, and the app's rules are asked about each of
+  /// them as they are, not as the canceller sees them.
+  internal void PassOn() {
+    SessionClock.Start(this);
+    UnitOfWork.Commit();
+    var clock = SessionClock.Single(c => c.Session == this);
+    if (clock.Stage != ClockStage.Closed) { SessionTimeline.RaiseVacancy(clock); }
+  }
+
+  // ── managing sessions ─────────────────────────────────────────────────────────────────────────────────────────────
+
+  /// Cancel a session: every live booking is cancelled (heard as BookingCancelled, never as late), then the session itself
+  /// (SessionCancelled). Answers how many bookings were cancelled; 0 when it was cancelled already.
+  [Server, Authorize(ManagesSessions)]
+  [SuppressWarning("cost-unbounded-read")]   // every live booking of ONE session: that is the whole job, and each is written
+  public int Cancel() {
+    if (this.Cancelled) { return 0; }
+    var live = Booking.Where(b => b.Session == this && (b.State == BookingState.Booked || b.State == BookingState.Waiting || b.State == BookingState.Offered)).ToList();
+    foreach (var b in live) {
+      b.CloseOffer();
+      b.Hold(BookingState.Cancelled, null, null, b.OfferedAt, null);
+    }
+    this.Cancelled = true;
+    UnitOfWork.Commit();
+    foreach (var b in live) { Raise(new BookingCancelled { Booking = b }); }
+    Raise(new SessionCancelled { Session = this });
+    return live.Count;
+  }
+
+  /// Change how many places a session has. Refused with the sentence to show when a held place would no longer exist, or
+  /// the session's room holds fewer; more places go to the people waiting at once, and the app hears `PlacesChanged`.
+  [Server, Authorize(ManagesSessions)]
+  public void SetCapacity(int capacity) {
+    if (capacity < 0) { throw new ValidationException("A session cannot have fewer than no places."); }
+    var highest = Booking.Where(b => b.Session == this && b.Seat != null).Max(b => b.Seat);
+    if (highest != null && highest > capacity) {
+      throw new ValidationException($"Place {highest} is held — the session cannot go below {highest} places.");
+    }
+    var tooSmall = this.SmallestResourceCapacity();
+    if (tooSmall != null && capacity > tooSmall) {
+      throw new ValidationException($"The session's resources hold {tooSmall} at most.");
+    }
+    var from = this.Capacity;
+    this.Capacity = capacity;
+    UnitOfWork.Commit();
+    this.PassOn();
+    if (from != capacity) { Raise(new PlacesChanged { Session = this, From = from }); }
+  }
+
+  /// Close a session's register: everyone still booked and not checked in is marked absent (the app hears `NoShow` for
+  /// each), and the register changes no more. Its clock does this by itself after `CloseRegisterAfter`; whoever takes the
+  /// register may close it sooner. Answers how many were marked absent.
+  [Server, Authorize(IsAuthenticated)]
+  [SuppressWarning("cost-unbounded-read")]   // the booked rows of ONE session: each is written
+  public int CloseRegister() {
+    if (!this.MayTakeRegister() && CurrentPrincipal() != null) { throw new NotAuthorized("Only whoever takes the register can close it."); }
+    if (this.RegisterClosedAt != null || this.Cancelled) { return 0; }
+    if (this.StartsAt > DateTime.UtcNow) { throw new ValidationException("A register closes once the session has started."); }
+    var absent = Booking.Where(b => b.Session == this && b.State == BookingState.Booked).ToList();
+    foreach (var b in absent) { b.Hold(BookingState.NoShow, b.Seat, null, b.OfferedAt, null); }
+    this.RegisterClosedAt = DateTime.UtcNow;
+    UnitOfWork.Commit();
+    foreach (var b in absent) { Raise(new NoShow { Booking = b }); }
+    return absent.Count;
+  }
+
+  /// Everyone on the register of `session` — booked, attended, absent, offered and waiting — in place order, then queue
+  /// order. Whoever takes it sees the people; anybody else sees the places.
+  internal List<Booking> Roster() {
+    return Booking.Where(b => b.Session == this && b.State != BookingState.Cancelled && b.State != BookingState.Lapsed)
+      .OrderBy(b => b.Seat ?? 100000).ThenBy(b => b.Ticket ?? 0).Take(1000).ToList();
+  }
+
+  internal TimeSpan UntilReminder() {
+    var wait = this.StartsAt - App.Setting<ClassBookingsSetup>().RemindBefore - DateTime.UtcNow;
+    return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+  }
+
+  internal TimeSpan UntilRegisterCloses() {
+    var wait = this.FinishesAt() + App.Setting<ClassBookingsSetup>().CloseRegisterAfter - DateTime.UtcNow;
+    return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+  }
+
+  /// Today's sessions whose register the caller may take, soonest first: from three hours ago, for a day. A rolling day,
+  /// not the UTC date — at a desk east of Greenwich the UTC date turns over in the evening, and a class ten minutes away
+  /// vanished from the register until midnight UTC had passed (measured: the kit's own register test, run at 23:55 UTC).
+  public static List<RegisterSession> RegistersToday() {
+    var from = DateTime.UtcNow.AddHours(-3);
+    var until = from.AddHours(24);
+    List<RegisterSession> found = [];
+    foreach (var s in BookableSession.Where(s => s.StartsAt >= from && s.StartsAt < until && !s.Cancelled).OrderBy(s => s.StartsAt).Take(100).ToList()) {
+      if (!s.MayTakeRegister()) { continue; }
+      found.Add(new RegisterSession {
+        Id = s.Id, Title = s.Title, StartsAt = s.StartsAt, With = s.HeldBy(), Capacity = s.Capacity,
+        Booked = Booking.Count(b => b.Session == s && (b.State == BookingState.Booked || b.State == BookingState.Attended)),
+      });
+    }
+    return found;
+  }
+
+  /// True when the signed-in person is an instructor `session` holds — they take its register and see who is booked.
+  public policy TeachesSession(BookableSession session) =>
+    SessionAssignment.Any(a => a.Session == session && a.Resource.Person == user);
+
+  /// May the caller take the register of this session: `TakesAttendance`, or its own instructor (`TeachesSession`)?
+  internal bool MayTakeRegister() {
+    return TakesAttendance || TeachesSession(this);
+  }
+
+  /// The resources `session` holds.
+  internal List<SessionResource> Resources() {
+    return SessionAssignment.Where(a => a.Session == this).OrderBy(a => a.Resource.Kind).ThenBy(a => a.Resource.Name)
+      .Select(a => a.Resource).Take(20).ToList();
+  }
+
+  /// "Sam Okoye · Kitchen 2" — what a timetable shows beside a session.
+  public string HeldBy() {
+    return string.Join(" · ", this.Resources().Select(r => r.Name));
+  }
+
+  /// The fewest people any resource `session` holds takes, or null when none limits it.
+  public int? SmallestResourceCapacity() {
+    int? least = null;
+    foreach (var r in this.Resources()) {
+      if (r.Capacity != null && (least == null || r.Capacity < least)) { least = r.Capacity; }
+    }
+    return least;
+  }
+
+  /// Have `session` hold `resource`. Refused with the sentence to show when the resource is in another session at that
+  /// time, is retired, or takes fewer people than the session has places.
+  [Server, Authorize(ManagesSessions)]
+  public SessionAssignment AssignResource(SessionResource resource) {
+    var existing = SessionAssignment.FirstOrDefault(a => a.Session == this && a.Resource == resource);
+    if (existing != null) { return existing; }
+    if (!resource.Active) { throw new ValidationException(resource.Name + " is no longer in use."); }
+    if (resource.Capacity != null && this.Capacity > resource.Capacity) {
+      throw new ValidationException($"{resource.Name} takes {resource.Capacity} at most, and the session has {this.Capacity} places.");
+    }
+    var clash = resource.ClashFor(this, this.StartsAt, this.FinishesAt());
+    if (clash != null) { throw new ValidationException(resource.ClashSentence(clash)); }
+    resource.Holds = resource.Holds + 1;
+    var assignment = new SessionAssignment { Session = this, Resource = resource };
+    UnitOfWork.Commit();
+    return assignment;
+  }
+
+  /// Move a session — a one-off change to one meeting of a series, or a correction. Refused with the sentence to show when
+  /// a resource it holds is busy at the new time; the app hears `SessionMoved` to tell everyone booked, and the session's
+  /// reminders and register follow the new time.
+  [Server, Authorize(ManagesSessions)]
+  public void Move(DateTime startsAt, DateTime? endsAt = null) {
+    if (this.Cancelled) { throw new ValidationException("A cancelled session cannot be moved."); }
+    if (endsAt != null && endsAt <= startsAt) { throw new ValidationException("A session must end after it starts."); }
+    var length = this.FinishesAt() - this.StartsAt;
+    var newEnd = endsAt ?? startsAt + length;
+    foreach (var r in this.Resources()) {
+      var clash = r.ClashFor(this, startsAt, newEnd);
+      if (clash != null) { throw new ValidationException(r.ClashSentence(clash)); }
+      r.Holds = r.Holds + 1;
+    }
+    var from = this.StartsAt;
+    this.StartsAt = startsAt;
+    this.EndsAt = this.EndsAt == null && endsAt == null ? null : newEnd;
+    UnitOfWork.Commit();
+    var clock = SessionClock.FirstOrDefault(c => c.Session == this);
+    if (clock != null) { SessionTimeline.RaiseRecheck(clock); }
+    Raise(new SessionMoved { Session = this, From = from });
+  }
+
+  /// The sessions an instructor's account is held by, from `from` on, soonest first — what "my classes" lists.
+  public static List<BookableSession> TaughtBy(Principal instructor, DateTime from) {
+    return SessionAssignment.Where(a => a.Resource.Person == instructor && a.Session.StartsAt >= from && !a.Session.Cancelled)
+      .OrderBy(a => a.Session.StartsAt).Select(a => a.Session).Take(100).ToList();
+  }
+
+  /// Make the sessions of `series` through `through` that are not made yet — the app's own kind of session
+  /// (`ClassBookingsSetup.Maker`) — holding the series' lead and place. A day whose session was moved or cancelled stays as it is.
+  /// A day a resource is busy is still made, without that resource, and named in the answer.
+  [Server, Authorize(ManagesSessions)]
+  public static SeriesPlan PlanSeries(SessionSeries series, DateOnly through) {
+    var plan = new SeriesPlan();
+    var maker = App.Setting<ClassBookingsSetup>().Maker;
+    var made = BookableSession.Where(s => s.Series == series).Select(s => s.OccurrenceOn).Take(1000).ToList();
+    foreach (var day in series.Days(through)) {
+      if (made.Contains(day)) { continue; }
+      var starts = TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(series.StartsAt), series.TimeZone);
+      if (starts <= DateTime.UtcNow) { continue; }
+      var session = maker.New(series.Title, starts, starts + series.Length, series.Capacity);
+      session.Series = series;
+      session.OccurrenceOn = day;
+      UnitOfWork.Commit();
+      plan.Made = plan.Made + 1;
+      List<SessionResource> holds = [];
+      if (series.Lead != null) { holds.Add(series.Lead!); }
+      if (series.Place != null) { holds.Add(series.Place!); }
+      foreach (var r in holds) {
+        try { session.AssignResource(r); }
+        catch (ValidationException e) { UnitOfWork.Discard(); plan.Clashes.Add(day.ToString("d MMMM") + ": " + e.Message); }
+      }
+    }
+    return plan;
+  }
+
+  /// Where `person` stands on `session`, and what the session looks like to them.
+  internal SessionLine LineFor(Principal person) {
+    var left = this.PlacesLeft();
+    var line = new SessionLine {
+      Id = this.Id, Title = this.Title, StartsAt = this.StartsAt, EndsAt = this.FinishesAt(), With = this.HeldBy(),
+      Capacity = this.Capacity, Left = left, Waiting = this.WaitingCount(), Cancelled = this.Cancelled,
+      Full = left == 0, WaitlistOpen = this.WaitlistOpen,
+    };
+    var mine = Booking.FirstOrDefault(b => b.Session == this && b.Person == person);
+    if (mine != null && mine.State != BookingState.Cancelled && mine.State != BookingState.Lapsed) {
+      line.Mine = mine.State.ToString();
+      line.BookingId = mine.Id;
+      line.Seat = mine.Seat;
+      line.Position = mine.QueuePosition();
+      line.OfferUntil = mine.OfferExpiresAt;
+      line.LateIfCancelled = mine.CancellingIsLate();
+    } else {
+      line.Refusal = this.WhyNotBook(person) ?? "";
+    }
+    return line;
+  }
+
+  /// The sessions starting in the `days` days from `from`, soonest first, as `person` sees them.
+  public static List<SessionLine> Timetable(DateTime from, int days, Principal person) {
+    var until = from.AddDays(days);
+    List<SessionLine> lines = [];
+    foreach (var s in BookableSession.Where(s => s.StartsAt >= from && s.StartsAt < until).OrderBy(s => s.StartsAt).Take(300).ToList()) {
+      lines.Add(s.LineFor(person));
+    }
+    return lines;
+  }
+
+  /// The register of `session` as lines — the people, for whoever takes it. Static, not a member of the row: a page hands
+  /// it the app's own kind of session, and a row of a derived type is refused as an instance member's receiver.
+  public static List<RosterLine> RegisterOf(BookableSession session) {
+    List<RosterLine> lines = [];
+    foreach (var b in session.Roster()) {
+      var name = b.Person == null ? "A booked place" : (b.Person.DisplayName != "" ? b.Person.DisplayName : b.Person.Email);
+      lines.Add(new RosterLine { BookingId = b.Id, Name = name, State = b.State, Seat = b.Seat, Position = b.QueuePosition(), CheckedInAt = b.CheckedInAt });
+    }
+    return lines;
+  }
+}

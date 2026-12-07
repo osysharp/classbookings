@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// A freed place is held for a person until `Booking.OfferExpiresAt` — tell them: `[On] void Tell(PlaceOffered e) { … }`.
+[Event("Place offered")]
+public sealed class PlaceOffered { public Booking Booking; }

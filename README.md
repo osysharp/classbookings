@@ -33,7 +33,7 @@ a workshop programme — anything with a time, a fixed number of places and peop
 ```osy
 // app.osy
 use Osysharp.Identity@0;
-use Osysharp.ClassBookings@0;
+use Osysharp.ClassBookings@2;
 ```
 
 ```osy
@@ -63,24 +63,24 @@ class MembersOnlyForAdvanced : IBookingRule {
 ```
 
 Parents booking for children: add Osysharp.Guardianship and say
-`policy BooksFor(Principal person) => person == user || ActsForDependant(person);`, and derive `SessionPeople` so the
+`policy BooksFor(Principal person) => person == user || Guardianship.ActsForDependant(person);`, and derive `SessionPeople` so the
 timetable offers them (`BookableBy(me) => MeAndMyDependants()`). Walk-ins who never sign in: override
-`SessionPeople.NewWalkIn(name)` with Osysharp.UserAccounts' `MakeManagedAccount`.
+`SessionPeople.NewWalkIn(name)` with Osysharp.UserAccounts' `ManagedAccountRequest.Make`.
 
 **Showing how full a class is to people who have not signed in** is the app's decision, and off until it says so:
 give visitors the class itself with your own grant (`allow read when IsAuthenticated || IsAnonymous;` on your session
-type), then `policy VisitorsSeePlacesLeft => true;`. A visitor then gets the same counts as anyone — `PlacesLeft`,
-`WaitingCount`, the timetable — and never who holds a place. Without it a visitor who asks is refused, not told that
+type), then `policy VisitorsSeePlacesLeft => true;`. A visitor then gets the same counts as anyone — `BookableSession.PlacesLeft`,
+`BookableSession.WaitingCount`, the timetable — and never who holds a place. Without it a visitor who asks is refused, not told that
 every place is free.
 
 The pages are served at `/timetable`, `/my-bookings` and `/register`. Take one over by declaring a component of the same
 name, or place `TimetableScreen()`, `MyBookingsScreen()`, `RegisterScreen()` on pages of your own. Every colour and size
 comes from the theme, so a look re-skins them.
 
-From code: `BookSession(session, person)`, `CancelBooking(b)`, `AcceptOffer(b)`, `DeclineOffer(b)`, `CheckIn(b)`,
-`WalkIn(session, person)`, `MarkNoShow(b)`, `CloseRegister(session)`, `SetCapacity(session, n)`, `CancelSession(session)`,
-`MoveSession(session, at)`, `AssignResource(session, resource)`, `PlanSeries(series, through)`, `BookSeries(series, person)`,
-`EndSeries(series, from)`, `PlacesLeft`, `WaitingCount`, `QueuePosition`, `Timetable(from, days, person)`, `MyBookings()`.
+From code: `Booking.BookSession(session, person)`, `b.Cancel()`, `b.AcceptOffer()`, `b.DeclineOffer()`, `b.CheckIn()`,
+`Booking.WalkIn(session, person)`, `b.MarkNoShow()`, `session.CloseRegister()`, `session.SetCapacity(n)`, `session.Cancel()`,
+`session.Move(at)`, `session.AssignResource(resource)`, `BookableSession.PlanSeries(series, through)`, `series.Book(person)`,
+`series.End(from)`, `BookableSession.PlacesLeft`, `BookableSession.WaitingCount`, `Booking.QueuePosition`, `BookableSession.Timetable(from, days, person)`, `Booking.Mine()`.
 
 ## Personal data
 
@@ -93,7 +93,7 @@ Mindbody's cancellation windows and late-cancel and no-show penalties, and its p
 `CancelFreeUntil`, `LateCancellation` and `NoShow` as events the app charges on; Mindbody's notify-the-next-client waitlist
 and Glofox's dynamic waitlist that promotes the next member shaped `WaitlistMode.Offer` / `Promote`; Glofox's booking
 windows, recurring schedules, check-in by staff or at a kiosk and "add to waitlist or increase capacity" shaped the
-windows, series, self check-in and `SetCapacity`; scheduling products that hold rooms and staff (no double-booked
+windows, series, self check-in and `BookableSession.SetCapacity`; scheduling products that hold rooms and staff (no double-booked
 instructor) shaped resources and clash checks.
 
 ## Source and tests
@@ -114,19 +114,19 @@ using Osysharp.ClassBookings;
 [Test(School)]
 void places_are_given_lowest_first_and_the_next_person_waits_when_full() {
   runas (Ana) {
-    var got = BookSession(Cls("Pasta"), Ana);
+    var got = Booking.BookSession(Cls("Pasta"), Ana);
     Assert.Equal(BookingResult.Booked, got.Result);
     Assert.Equal(1, got.Booking!.Seat);
-    Assert.Equal(1, PlacesLeft(Cls("Pasta")));
+    Assert.Equal(1, Cls("Pasta").PlacesLeft());
   }
-  runas (Ben) { Assert.Equal(2, BookSession(Cls("Pasta"), Ben).Booking!.Seat); }
+  runas (Ben) { Assert.Equal(2, Booking.BookSession(Cls("Pasta"), Ben).Booking!.Seat); }
   runas (Cy) {
-    var got = BookSession(Cls("Pasta"), Cy);
+    var got = Booking.BookSession(Cls("Pasta"), Cy);
     Assert.Equal(BookingResult.Waitlisted, got.Result);
     Assert.Null(got.Booking!.Seat);
-    Assert.Equal(1, QueuePosition(got.Booking!));
+    Assert.Equal(1, got.Booking!.QueuePosition());
     Assert.Contains("waiting list", got.Message);
-    Assert.Equal(0, PlacesLeft(Cls("Pasta")));
+    Assert.Equal(0, Cls("Pasta").PlacesLeft());
   }
   Assert.Equal(2, HeardCount("confirmed"));
   Assert.Equal(1, HeardCount("waitlist"));
@@ -144,13 +144,13 @@ using Osysharp.ClassBookings;
 [Test(School)]
 void a_parent_books_her_son_and_the_booking_records_who_booked() {
   runas (Ana) {
-    var got = BookSession(Cls("Kids' bread"), Leo);
+    var got = Booking.BookSession(Cls("Kids' bread"), Leo);
     Assert.Equal(BookingResult.Booked, got.Result);
     Assert.Equal(Ana.Id, got.Booking!.BookedBy!.Id);
-    Assert.Equal(1, MyBookings().Count(l => l.Person == "Leo"));
+    Assert.Equal(1, Booking.Mine().Count(l => l.Person == "Leo"));
   }
   runas (Ben) {
-    var refused = BookSession(Cls("Kids' bread"), Leo);
+    var refused = Booking.BookSession(Cls("Kids' bread"), Leo);
     Assert.Equal(BookingResult.Refused, refused.Result);
     Assert.Contains("someone you act for", refused.Message);
   }
@@ -168,12 +168,12 @@ using Osysharp.ClassBookings;
 [Test(AtTheDoor)]
 void the_desk_checks_people_in_and_the_school_hears_it() {
   runas (Omar) {
-    var got = CheckIn(Mine("Tonight", Ana));
+    var got = Mine("Tonight", Ana).CheckIn();
     Assert.Equal(BookingResult.CheckedIn, got.Result);
     Assert.Equal(BookingState.Attended, Mine("Tonight", Ana).State);
     Assert.NotNull(Mine("Tonight", Ana).CheckedInAt);
-    Assert.Equal(BookingResult.NothingToDo, CheckIn(Mine("Tonight", Ana)).Result);
-    UndoCheckIn(Mine("Tonight", Ana));
+    Assert.Equal(BookingResult.NothingToDo, Mine("Tonight", Ana).CheckIn().Result);
+    Mine("Tonight", Ana).UndoCheckIn();
     Assert.Equal(BookingState.Booked, Mine("Tonight", Ana).State);
   }
   Assert.Equal(1, HeardCount("checked-in"));

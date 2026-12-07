@@ -1,0 +1,11 @@
+namespace Osysharp.ClassBookings;
+
+/// One session the register can open.
+public class RegisterSession {
+  public Guid Id;
+  public string Title = "";
+  public DateTime StartsAt;
+  public string With = "";
+  public int Booked;
+  public int Capacity;
+}

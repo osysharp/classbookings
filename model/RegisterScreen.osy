@@ -6,33 +6,6 @@ namespace Osysharp.ClassBookings;
 using Osysharp.Identity;
 using Osysharp.Ui;
 
-/// One session the register can open.
-public class RegisterSession {
-  public Guid Id;
-  public string Title = "";
-  public DateTime StartsAt;
-  public string With = "";
-  public int Booked;
-  public int Capacity;
-}
-
-/// Today's sessions whose register the caller may take, soonest first: from three hours ago, for a day. A rolling day,
-/// not the UTC date — at a desk east of Greenwich the UTC date turns over in the evening, and a class ten minutes away
-/// vanished from the register until midnight UTC had passed (measured: the kit's own register test, run at 23:55 UTC).
-public List<RegisterSession> RegistersToday() {
-  var from = DateTime.UtcNow.AddHours(-3);
-  var until = from.AddHours(24);
-  List<RegisterSession> found = [];
-  foreach (var s in BookableSession.Where(s => s.StartsAt >= from && s.StartsAt < until && !s.Cancelled).OrderBy(s => s.StartsAt).Take(100).ToList()) {
-    if (!MayTakeRegister(s)) { continue; }
-    found.Add(new RegisterSession {
-      Id = s.Id, Title = s.Title, StartsAt = s.StartsAt, With = HeldBy(s), Capacity = s.Capacity,
-      Booked = Booking.Count(b => b.Session == s && (b.State == BookingState.Booked || b.State == BookingState.Attended)),
-    });
-  }
-  return found;
-}
-
 /// The register. In a test: `Ui.Click("Tonight")` to open a session, `Ui.Click("Check in", within: "Ana")`,
 /// `Ui.Click("Absent", within: "Ben")`, `Ui.Fill("Walk-in", "Dee")`, `Ui.Press("Enter")`, `Ui.Click("Walk in", within: "Dee")`.
 [Composable]
@@ -46,30 +19,30 @@ public component RegisterScreen() {
   bool canAdd = false;
   string notice = "";
 
-  on mount { sessions = RegistersToday(); if (sessions.Count > 0) { Open(sessions[0]); } }
+  on mount { sessions = BookableSession.RegistersToday(); if (sessions.Count > 0) { Open(sessions[0]); } }
 
   action Open(RegisterSession s) { open = s.Id; openTitle = s.Title; notice = ""; found = []; search = ""; Load(); }
-  action Load() { roster = RegisterOf(BookableSession.Single(s => s.Id == open)); sessions = RegistersToday(); }
+  action Load() { roster = BookableSession.RegisterOf(BookableSession.Single(s => s.Id == open)); sessions = BookableSession.RegistersToday(); }
   action Show(BookingOutcome o) { notice = o.Message; Load(); }
-  action Arrive(RosterLine l) { Show(CheckIn(Booking.Single(b => b.Id == l.BookingId))); }
+  action Arrive(RosterLine l) { Show(Booking.Single(b => b.Id == l.BookingId).CheckIn()); }
   action Undo(RosterLine l) {
-    try { UndoCheckIn(Booking.Single(b => b.Id == l.BookingId)); Load(); } catch (Exception ex) { notice = ex.Message; }
+    try { Booking.Single(b => b.Id == l.BookingId).UndoCheckIn(); Load(); } catch (Exception ex) { notice = ex.Message; }
   }
   action Absent(RosterLine l) {
-    try { MarkNoShow(Booking.Single(b => b.Id == l.BookingId)); notice = l.Name + " is marked absent."; Load(); }
+    try { Booking.Single(b => b.Id == l.BookingId).MarkNoShow(); notice = l.Name + " is marked absent."; Load(); }
     catch (Exception ex) { notice = ex.Message; }
   }
   action Find() {
-    found = FindWalkIns(search);
+    found = Booking.FindWalkIns(search);
     canAdd = search.Trim() != "";
   }
   action WalkInPerson(Principal p) {
-    Show(WalkIn(BookableSession.Single(s => s.Id == open), p));
+    Show(Booking.WalkIn(BookableSession.Single(s => s.Id == open), p));
     found = []; search = "";
   }
   action AddWalkIn() {
     try {
-      var p = NewWalkInPerson(search);
+      var p = Booking.NewWalkInPerson(search);
       if (p == null) { notice = "Walk-ins are added from the people list here."; return; }
       WalkInPerson(p!);
     } catch (Exception ex) { notice = ex.Message; }

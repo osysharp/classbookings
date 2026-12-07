@@ -1,0 +1,47 @@
+namespace Osysharp.ClassBookings;
+
+public entity SeatOffer {
+  [Required, Immutable] Booking Booking;
+  [Immutable] TimeSpan Window;
+  [Immutable] DateTime IssuedAt = DateTime.UtcNow;
+  OfferStatus Status;                                 // no default — OfferLife owns it
+
+  security {
+    allow read when ManagesSessions;
+    allow create when IsAuthenticated;
+    deny create except via OpenOffer;
+    allow delete when ManagesSessions;
+    deny delete except via Booking.ForgetOf;
+  }
+
+  /// Start the timer of an offered place.
+  [Server, Authorize(IsAuthenticated)]
+  internal static SeatOffer OpenOffer(Osysharp.ClassBookings.Booking booking, TimeSpan window) {
+    return new SeatOffer { Booking = booking, Window = window };
+  }
+}
+
+/// The timer behind an offered place. It starts with the offer and ends either answered (taken, declined, or the session
+/// cancelled) or lapsed: after the window the booking lapses and the place passes on. An offer already answered has no
+/// timer left, so an old timer can never undo a later answer.
+workflow OfferLife {
+  Tracks    = SeatOffer.Status;
+  Autostart = true;
+  Initial   = Open;
+
+  event Withdraw();
+
+  state Open {
+    Expire { Within = this.Item.Window; Accrues = false; }
+    subscribe Withdraw();
+    on Withdraw { goto Answered; }
+    on Expire {
+      // An offer made since (declined, joined again and offered again) has its own timer: this one lapses nothing.
+      var newer = SeatOffer.Any(o => o.Booking == this.Item.Booking && o.IssuedAt > this.Item.IssuedAt);
+      if (!newer) { this.Item.Booking.LapseOffer(false); }
+      goto Lapsed;
+    }
+  }
+  terminal success Answered { }
+  terminal success Lapsed { }
+}

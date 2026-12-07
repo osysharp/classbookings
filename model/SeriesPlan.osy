@@ -1,0 +1,7 @@
+namespace Osysharp.ClassBookings;
+
+/// What planning a series did: the sessions it made, and the days it could not hold a resource on.
+public class SeriesPlan {
+  public int Made;
+  public List<string> Clashes = [];
+}

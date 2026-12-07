@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// A confirmed booking was cancelled inside the free-cancellation window — what the app charges for, if it does.
+[Event("Late cancellation")]
+public sealed class LateCancellation { public Booking Booking; }

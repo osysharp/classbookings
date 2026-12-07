@@ -1,0 +1,4 @@
+namespace Osysharp.ClassBookings;
+
+/// THE SEAM — who may book at all. Anyone signed in, until the app narrows it: `policy BooksSessions => IsMember;`.
+virtual policy BooksSessions => IsAuthenticated;

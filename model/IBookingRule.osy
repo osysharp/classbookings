@@ -1,0 +1,10 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+/// A rule an app adds to booking — a class implementing it is found by the kit, nothing wires it. The first non-null
+/// refusal makes `Booking.BookSession` answer Refused with that sentence. Asked for a new booking, and again before a freed place
+/// reaches a person waiting. Runs as the caller.
+public interface IBookingRule {
+  string? Refusal(BookableSession session, Principal person);
+}

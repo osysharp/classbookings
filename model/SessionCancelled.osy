@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// The session was cancelled; every booking of it was cancelled first (each heard as BookingCancelled).
+[Event("Session cancelled")]
+public sealed class SessionCancelled { public BookableSession Session; }

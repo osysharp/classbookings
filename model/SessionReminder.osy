@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// A booked person is reminded `RemindBefore` the start.
+[Event("Session reminder")]
+public sealed class SessionReminder { public Booking Booking; }

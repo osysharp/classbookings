@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// A booking, a place on the waiting list or an offer was given up (or the session was cancelled).
+[Event("Booking cancelled")]
+public sealed class BookingCancelled { public Booking Booking; }

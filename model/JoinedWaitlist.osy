@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// The session was full and the person joined its waiting list.
+[Event("Joined the waiting list")]
+public sealed class JoinedWaitlist { public Booking Booking; }

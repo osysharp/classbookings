@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// The register — for whoever takes registers, and for instructors, who see their own sessions on it.
+[Route("/register")] [Title("Register")] [Render(CSR)]
+public component RegisterPage() { render { RegisterScreen(); } }

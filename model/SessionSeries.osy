@@ -1,0 +1,70 @@
+namespace Osysharp.ClassBookings;
+
+using Osysharp.Identity;
+
+// Sessions that repeat: every Tuesday at 18:00 in the app's own time zone, from a first day to a last — planned ahead as
+// real sessions, each of which can then be moved or cancelled on its own. A course is a series a person books whole.
+
+/// A weekly session: on `Day`, at `StartsAt` local time in `TimeZone`, for `Length`, every `EveryWeeks` weeks from `From`
+/// until `Until` (or for as long as it is planned). Daylight saving is the zone's: 18:00 stays 18:00 all year.
+public entity SessionSeries {
+  [Required, MaxLength(160)] string Title;
+  TimeZoneInfo TimeZone;
+  DayOfWeek Day;
+  TimeOnly StartsAt;
+  TimeSpan Length = TimeSpan.FromHours(1);
+  [Min(1)] int EveryWeeks = 1;
+  [Min(0)] int Capacity;
+  DateOnly From;
+  DateOnly? Until;
+  /// Who leads it and where — every session planned from it holds them (`BookableSession.AssignResource`).
+  SessionResource? Lead;
+  SessionResource? Place;
+
+  security {
+    allow read when IsAuthenticated;
+    allow create, update when ManagesSessions;
+  }
+
+  /// The days of `series` from its first through `through` (and its last, if it has one).
+  public List<DateOnly> Days(DateOnly through) {
+    List<DateOnly> days = [];
+    var last = this.Until != null && this.Until.Value < through ? this.Until.Value : through;
+    var day = this.From;
+    while (day.DayOfWeek != this.Day) { day = day.AddDays(1); }
+    while (day <= last && days.Count < 520) {
+      days.Add(day);
+      day = day.AddDays(7 * this.EveryWeeks);
+    }
+    return days;
+  }
+
+  /// The sessions of `series` from now on, soonest first.
+  public List<BookableSession> Upcoming() {
+    var now = DateTime.UtcNow;
+    return BookableSession.Where(s => s.Series == this && s.StartsAt > now).OrderBy(s => s.StartsAt).Take(200).ToList();
+  }
+
+  /// Book `person` into every upcoming session of `series` — a course, booked whole. Answers what each booking did; a full
+  /// session puts them on its waiting list like any booking.
+  [Server, Authorize(BooksSessions)]
+  public List<BookingOutcome> Book(Principal person) {
+    List<BookingOutcome> outcomes = [];
+    foreach (var s in this.Upcoming()) { outcomes.Add(Booking.BookSession(s, person)); }
+    return outcomes;
+  }
+
+  /// End a series from `from` on: its sessions from that day are cancelled (everyone booked hears it), and nothing more is
+  /// planned. Answers how many sessions were cancelled.
+  [Server, Authorize(ManagesSessions)]
+  public int End(DateOnly from) {
+    var cancelled = 0;
+    foreach (var s in BookableSession.Where(s => s.Series == this && s.OccurrenceOn >= from && !s.Cancelled).Take(500).ToList()) {
+      s.Cancel();
+      cancelled = cancelled + 1;
+    }
+    this.Until = from.AddDays(-1);
+    UnitOfWork.Commit();
+    return cancelled;
+  }
+}

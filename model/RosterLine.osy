@@ -1,0 +1,11 @@
+namespace Osysharp.ClassBookings;
+
+/// One person on a register.
+public class RosterLine {
+  public Guid BookingId;
+  public string Name = "";
+  public BookingState State;
+  public int? Seat;
+  public int? Position;
+  public DateTime? CheckedInAt;
+}

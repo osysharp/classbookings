@@ -18,17 +18,17 @@ public component MyBookingsScreen() {
   bool cancellingLate = false;
 
   on mount { Load(); }
-  action Load() { lines = MyBookings(withPast); }
+  action Load() { lines = Booking.Mine(withPast); }
   action TogglePast() { withPast = !withPast; Load(); }
   action Show(BookingOutcome o) { notice = o.Message; Load(); }
-  action Take(BookingLine l) { Show(AcceptOffer(Booking.Single(b => b.Id == l.BookingId))); }
-  action Decline(BookingLine l) { Show(DeclineOffer(Booking.Single(b => b.Id == l.BookingId))); }
+  action Take(BookingLine l) { Show(Booking.Single(b => b.Id == l.BookingId).AcceptOffer()); }
+  action Decline(BookingLine l) { Show(Booking.Single(b => b.Id == l.BookingId).DeclineOffer()); }
   action AskCancel(BookingLine l) { cancelling = l.BookingId; cancellingTitle = l.Title; cancellingLate = l.LateIfCancelled; }
   action StopCancel() { cancelling = Guid.Empty; }
   action Cancel() {
     var id = cancelling;
     cancelling = Guid.Empty;
-    Show(CancelBooking(Booking.Single(b => b.Id == id)));
+    Show(Booking.Single(b => b.Id == id).Cancel());
   }
 
   render {

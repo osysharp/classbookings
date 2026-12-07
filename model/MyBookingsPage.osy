@@ -1,0 +1,4 @@
+namespace Osysharp.ClassBookings;
+
+[Route("/my-bookings")] [Title("My bookings")] [Render(CSR)]
+public component MyBookingsPage() { render { MyBookingsScreen(); } }

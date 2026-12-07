@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// A place is confirmed — booked, accepted from an offer, promoted from the waiting list, or walked in.
+[Event("Booking confirmed")]
+public sealed class BookingConfirmed { public Booking Booking; }

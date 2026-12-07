@@ -1,0 +1,15 @@
+namespace Osysharp.ClassBookings;
+
+/// The kind of session a series makes. By default the kit's own `BookableSession`; an app that derives its own makes it
+/// with what it is given, and sets its own fields:
+///
+///     public override BookableSession New(string title, DateTime startsAt, DateTime endsAt, int capacity) {
+///       return new CookingClass { Title = title, StartsAt = startsAt, EndsAt = endsAt, Capacity = capacity, Cuisine = "Course" };
+///     }
+///
+/// The kit then marks it as the series' session for its day.
+public class SessionMaker {
+  public virtual BookableSession New(string title, DateTime startsAt, DateTime endsAt, int capacity) {
+    return new BookableSession { Title = title, StartsAt = startsAt, EndsAt = endsAt, Capacity = capacity };
+  }
+}

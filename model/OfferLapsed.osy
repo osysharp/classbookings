@@ -1,0 +1,5 @@
+namespace Osysharp.ClassBookings;
+
+/// An offer ran out unanswered; the place passed on.
+[Event("Offer lapsed")]
+public sealed class OfferLapsed { public Booking Booking; }

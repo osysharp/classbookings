@@ -1,0 +1,4 @@
+namespace Osysharp.ClassBookings;
+
+/// An offered place with its timer: one row per offer, tracked by `OfferLife`, which lapses it after `Window`.
+public enum OfferStatus { Open, Answered, Lapsed }
