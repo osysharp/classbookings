@@ -54,7 +54,7 @@ Osysharp.ClassBookings.SetCapacity -> Osysharp.ClassBookings.BookableSession.Set
 Osysharp.ClassBookings.SmallestResourceCapacity -> Osysharp.ClassBookings.BookableSession.SmallestResourceCapacity
 Osysharp.ClassBookings.StartClock -> Osysharp.ClassBookings.SessionClock.Start
 Osysharp.ClassBookings.TakesAnyRegister -> Osysharp.ClassBookings.SessionAssignment.TakesAnyRegister
-Osysharp.ClassBookings.TeachesSession -> Osysharp.ClassBookings.Booking.TeachesSession
+Osysharp.ClassBookings.TeachesSession -> Osysharp.ClassBookings.BookableSession.TeachesSession
 Osysharp.ClassBookings.Timetable -> Osysharp.ClassBookings.BookableSession.Timetable
 Osysharp.ClassBookings.UndoCheckIn -> Osysharp.ClassBookings.Booking.UndoCheckIn
 Osysharp.ClassBookings.UntilRegisterCloses -> Osysharp.ClassBookings.BookableSession.UntilRegisterCloses
