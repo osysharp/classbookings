@@ -98,7 +98,7 @@ public entity Booking {
 
   /// May the caller act on `booking`: the person, whoever booked it or acts for them, or whoever runs sessions?
   internal bool MayAnswerFor() {
-    var me = CurrentPrincipal();
+    var me = Principal.Current();
     var person = this.Person;
     if (person == null || me == null) { return false; }       // not theirs to see, so not theirs to answer
     return person.Id == me.Id || (this.BookedBy != null && this.BookedBy.Id == me.Id) || BooksFor(person) || ManagesSessions;
@@ -130,7 +130,7 @@ public entity Booking {
   /// none. Cancelled, started, not-yet-open and closed sessions refuse, and so does any `IBookingRule`.
   [Server, Authorize(BooksSessions)]
   public static BookingOutcome BookSession(BookableSession session, Principal person) {
-    var me = CurrentPrincipal();
+    var me = Principal.Current();
     if (person.Id != me.Id && !BooksFor(person)) {
       return Say(BookingResult.Refused, null, "You can only book for yourself or for someone you act for.");
     }
@@ -345,9 +345,9 @@ public entity Booking {
           booking = existing;
           if (existing.State == BookingState.Offered) { existing.CloseOffer(); }
           booking.Hold(BookingState.Attended, existing.Seat ?? seat, null, null, null);
-          booking.BookedBy = CurrentPrincipal();
+          booking.BookedBy = Principal.Current();
         } else {
-          booking = new Booking { Session = session, Person = person, BookedBy = CurrentPrincipal(), State = BookingState.Attended, Seat = seat,
+          booking = new Booking { Session = session, Person = person, BookedBy = Principal.Current(), State = BookingState.Attended, Seat = seat,
                                   CheckedInAt = DateTime.UtcNow };
         }
         SessionClock.Start(session);
@@ -369,7 +369,7 @@ public entity Booking {
   /// The live and coming bookings of the caller and of everyone the caller books for, soonest first — then the last
   /// month's, most recent first, when `withPast`.
   public static List<BookingLine> Mine(bool withPast = false) {
-    var me = CurrentPrincipal();
+    var me = Principal.Current();
     var now = DateTime.UtcNow;
     var since = withPast ? now.AddDays(-31) : now.AddHours(-12);
     List<Guid> people = [];
@@ -391,7 +391,7 @@ public entity Booking {
   /// The people the caller may book for, themself first (the app's `ClassBookingsSetup.People`).
   [Server]
   public static List<Principal> PeopleIBookFor() {
-    var me = CurrentPrincipal();
+    var me = Principal.Current();
     var people = App.Setting<ClassBookingsSetup>().People.BookableBy(me);
     return people.Count == 0 ? [me] : people;
   }

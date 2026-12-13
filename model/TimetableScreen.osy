@@ -25,7 +25,7 @@ public component TimetableScreen(int days = 14) {
 
   on mount {
     people = Booking.PeopleIBookFor();
-    forWhom = people.Count > 0 ? people[0] : CurrentPrincipal();
+    forWhom = people.Count > 0 ? people[0] : Principal.Current();
     Load();
   }
 

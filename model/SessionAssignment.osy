@@ -26,7 +26,7 @@ public entity SessionAssignment {
 
   /// Does the caller take any register — the desk, or an instructor of some session?
   internal static bool TakesAnyRegister() {
-    var me = CurrentPrincipal();
+    var me = Principal.Current();
     return TakesAttendance || SessionAssignment.Any(a => a.Resource.Person == me);
   }
 }
